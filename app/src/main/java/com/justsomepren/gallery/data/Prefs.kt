@@ -100,6 +100,14 @@ class Prefs(context: Context) {
     val calendarCloud = MutableStateFlow(sp.getBoolean("calendarCloud", true))
     val cloudWanted: Boolean get() = showCloud.value || calendarCloud.value
 
+    /** Which places the photos tab shows ([PHONE], cloud accounts); empty shows everything. */
+    val shownPlaces = MutableStateFlow(sp.getStringSet("shownPlaces", null).orEmpty().toSet())
+
+    fun setShownPlaces(places: Set<String>) {
+        shownPlaces.value = places
+        sp.edit { putStringSet("shownPlaces", places) }
+    }
+
     /** Signed in to Google Photos in the app's browser window, until the whole library was read once. */
     val webPhotos = MutableStateFlow(sp.getBoolean("webPhotos", false))
 
@@ -422,6 +430,9 @@ class Prefs(context: Context) {
     }
 
     fun wasSent(key: String) = accounts.value.any { "$it|$key" in sent }
+
+    /** The accounts this app has sent the photo to. */
+    fun sentTo(key: String) = accounts.value.filter { "$it|$key" in sent }
 
     /** Copies of this photo the app put into Google Photos, in any account. */
     fun cloudCopies(key: String): List<CloudCopy> = accounts.value.mapNotNull { cloud["$it|$key"] }

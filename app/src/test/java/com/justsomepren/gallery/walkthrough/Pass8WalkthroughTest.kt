@@ -56,7 +56,10 @@ class Pass8WalkthroughTest {
         compose.waitForIdle()
     }
 
-    private fun photoNodes() = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick))
+    // Buttons that can be held (the cloud at the top) are not photos
+    private fun photoNodes() = compose.onAllNodes(
+        SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick) and SemanticsMatcher.keyNotDefined(androidx.compose.ui.semantics.SemanticsProperties.Role),
+    )
     private fun shot(name: String) = captureScreenRoboImage("build/outputs/walkthrough/$name.png")
 
     /**

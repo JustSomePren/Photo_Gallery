@@ -52,8 +52,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.justsomepren.gallery.GalleryViewModel
 import com.justsomepren.gallery.data.GooglePhotos
+import com.justsomepren.gallery.data.Instagram
+import com.justsomepren.gallery.data.suggestAlbumName
 import com.justsomepren.gallery.data.MediaItem
-import com.justsomepren.gallery.data.QueueItem
 import com.justsomepren.gallery.data.WebPhotos
 import com.justsomepren.gallery.data.onWifi
 
@@ -63,6 +64,10 @@ class OpenDialogs {
     var adding by mutableStateOf<List<MediaItem>?>(null)
     var moving by mutableStateOf<List<MediaItem>?>(null)
     var info by mutableStateOf<MediaItem?>(null)
+    /** Run once photos went into the queue from the send dialog. */
+    var afterSend: (() -> Unit)? = null
+    /** Photos ready for Instagram, waiting for the choice of post, story or chat. */
+    var instagram by mutableStateOf<List<MediaItem>?>(null)
     /** Waits for a yes to download from Google Photos over mobile data. */
     var overData by mutableStateOf<(() -> Unit)?>(null)
 }
@@ -133,9 +138,34 @@ class MediaActions(private val context: Context, private val vm: GalleryViewMode
         return true
     }
 
+    /**
+     * In Instagram's best quality, straight from the gallery: photos only in Google Photos are downloaded
+     * on the way, nothing has to be saved to the phone first.
+     */
+    fun toInstagram(items: List<MediaItem>): Boolean {
+        when {
+            items.isEmpty() -> return false
+            !Instagram.isInstalled(context) -> { toast(context, "Instagram není nainstalovaný"); return false }
+            items.size > Instagram.MAX_ITEMS -> { toast(context, "Instagram vezme najednou nejvýš ${Instagram.MAX_ITEMS}"); return false }
+            items.any { it.cloud && !WebPhotos.canDownload(it) } -> {
+                toast(context, "Některé fotky jdou otevřít jen v Google Fotkách")
+                return false
+            }
+        }
+        val prepare = { overData: Boolean ->
+            toast(context, if (items.any { it.cloud }) "Stahuji v plné kvalitě a připravuji pro Instagram…" else "Připravuji pro Instagram…")
+            vm.withOriginals(items, overData, forInstagram = true) { result ->
+                result.onSuccess { dialogs.instagram = it }
+                    .onFailure { toast(context, it.message ?: "Fotky se nepodařilo připravit") }
+            }
+        }
+        if (items.any { it.cloud }) fromCloud(overData = false, prepare) else prepare(false)
+        return true
+    }
+
     /** Photos only in Google Photos come back into the phone as they were uploaded. */
     fun saveToPhone(items: List<MediaItem>, overData: Boolean = false) {
-        val cloud = items.filter { it.cloud && WebPhotos.key(it) != null }
+        val cloud = items.filter { WebPhotos.canDownload(it) }
         if (cloud.isEmpty()) {
             toast(context, "Tyhle fotky jde stáhnout jen v Google Fotkách")
             return
@@ -194,6 +224,7 @@ fun rememberMediaActions(vm: GalleryViewModel): MediaActions {
     dialogs.adding?.let { items -> AlbumPickerDialog(items, vm) { dialogs.adding = null } }
     dialogs.moving?.let { items -> MoveDialog(items, vm, actions) { dialogs.moving = null } }
     dialogs.info?.let { item -> InfoDialog(item, vm) { dialogs.info = null } }
+    dialogs.instagram?.let { items -> InstagramDialog(items) { dialogs.instagram = null } }
     dialogs.overData?.let { start ->
         AlertDialog(
             onDismissRequest = { dialogs.overData = null },
@@ -206,6 +237,22 @@ fun rememberMediaActions(vm: GalleryViewModel): MediaActions {
         )
     }
     return actions
+}
+
+/** Instagram's own choices (post, story, chats…) for photos already prepared. */
+@Composable
+private fun InstagramDialog(items: List<MediaItem>, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val targets = remember(items) { Instagram.targets(context, items) }
+    PickerDialog(title = "Na Instagram (${items.size})", onDismiss = onDismiss) {
+        item { Hint("Fotky jsou připravené na šířku ${Instagram.WIDTH} px, ve které je Instagram nezhorší. Bez polohy z GPS.") }
+        items(targets) { (label, target) ->
+            PickerRow(label, Icons.Default.Share) {
+                Instagram.open(context, items, target)
+                onDismiss()
+            }
+        }
+    }
 }
 
 @Composable
@@ -231,6 +278,7 @@ private fun SendDialog(items: List<MediaItem>, vm: GalleryViewModel, onDismiss: 
                     val added = vm.enqueue(items, account, album)
                     toast(context, (if (added > 0) "Ve frontě: $added" else "Nic nového k odeslání") + skippedNote(items))
                     onDismiss()
+                    vm.dialogs.afterSend?.invoke()
                 }
             }
             if (ordered.size > 1) item { Hint("Tip: podržením mráčku pošleš fotky rovnou do ${ordered[1]}.") }
@@ -259,17 +307,18 @@ private fun SendDialog(items: List<MediaItem>, vm: GalleryViewModel, onDismiss: 
     }
 }
 
-/** Which accounts have the photo, or wait for it; null for previews and photos that never go to the cloud. */
-private fun uploadState(vm: GalleryViewModel, item: MediaItem): String? {
-    if (item.cloud || !item.isCameraShot) return null
-    val sent = vm.prefs.accounts.value.filter { vm.prefs.isSent(QueueItem.of(item, it, null)) }
+/** Where the photo is: the phone, which cloud accounts have it, and which wait for it. */
+private fun uploadState(vm: GalleryViewModel, item: MediaItem): String {
+    if (item.cloud) return "Jen v cloudu" + (item.account?.let { ": $it" } ?: " (účet neznámý)")
+    if (!item.isCameraShot) return "Jen v telefonu (do cloudu se neposílá)"
+    val sent = vm.prefs.sentTo(item.key)
     val queued = vm.prefs.queue.value.filter { it.key == item.key }.map { it.account }
     val failed = vm.prefs.failed.value.filter { it.key == item.key }.map { it.account }
     return listOfNotNull(
-        sent.takeIf { it.isNotEmpty() }?.joinToString(prefix = "Odesláno: "),
+        if (sent.isEmpty()) "Jen v telefonu" else sent.joinToString(prefix = "V telefonu i v cloudu: "),
         queued.takeIf { it.isNotEmpty() }?.joinToString(prefix = "Ve frontě: "),
         failed.takeIf { it.isNotEmpty() }?.joinToString(prefix = "Nepodařilo se: "),
-    ).joinToString("\n").ifEmpty { "Neodesláno" }
+    ).joinToString("\n")
 }
 
 /** A running event with an album is the most likely place for new photos. */
@@ -315,7 +364,8 @@ private fun AlbumPickerDialog(items: List<MediaItem>, vm: GalleryViewModel, onDi
     var creating by rememberSaveable { mutableStateOf(false) }
 
     if (creating) {
-        TextInputDialog(title = "Nové album", confirm = "Vytvořit", onDismiss = onDismiss) {
+        val suggested = remember(items) { suggestAlbumName(items, vm.prefs.events.value) }
+        TextInputDialog(title = "Nové album", confirm = "Vytvořit", initial = suggested, onDismiss = onDismiss) {
             vm.prefs.createAlbum(it, items)
             onDismiss()
         }
@@ -370,7 +420,7 @@ private fun InfoDialog(item: MediaItem, vm: GalleryViewModel, onDismiss: () -> U
         title = { Text("Informace") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val cloud = remember(item) { listOfNotNull(uploadState(vm, item)?.let { "Google Fotky" to it }) }
+                val cloud = remember(item) { listOf("Uloženo" to uploadState(vm, item)) }
                 (details?.rows.orEmpty() + cloud).forEach { (label, value) ->
                     Column {
                         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)

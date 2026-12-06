@@ -15,6 +15,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -74,8 +75,11 @@ object WebPhotos {
     /** The key Google Photos knows the photo by; only previews read from the page have one. */
     fun key(item: MediaItem): String? = item.link?.substringAfter(PHOTO, "")?.ifEmpty { null }
 
+    /** One download per file at a time: the viewer and its read-ahead may ask for the same photo. */
+    private val loading = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+
     /**
-     * The photo loaded from Google Photos into the app's cache: big enough for the screen, or as it was
+     * The photo loaded from Google Photos into the app's cache: as big as the screen, or as it was
      * uploaded when [original] (for zooming in). Only on Wi-Fi, unless the user asked for it on [overData].
      */
     suspend fun cached(context: Context, item: MediaItem, original: Boolean = false, overData: Boolean = false): File? =
@@ -85,7 +89,11 @@ object WebPhotos {
             if (original && item.isVideo) return@withContext null
             val file = File(context.cacheDir, "cloud-full/$key-${if (original) "original" else "view"}.jpg")
             if (!file.exists() && ((!overData && !onWifi(context)) || !signedIn())) return@withContext null
-            runCatching { file.also { if (!it.exists()) session(context).fetch(key, item.isVideo, original, it) } }.getOrNull()
+            val metrics = context.resources.displayMetrics
+            val screen = maxOf(metrics.widthPixels, metrics.heightPixels)
+            loading.getOrPut(file.path) { kotlinx.coroutines.sync.Mutex() }.withLock {
+                runCatching { file.also { if (!it.exists()) session(context).fetch(key, item.isVideo, original, it, screen) } }.getOrNull()
+            }
         }
 
     /** The photo or video as it was uploaded, as a file other apps can be given (e.g. for an Instagram story). */
@@ -124,13 +132,30 @@ object WebPhotos {
         }
     }
 
-    private fun download(context: Context, item: MediaItem, overData: Boolean, file: File): File {
-        val key = key(item) ?: throw IOException("„${item.name}“ jde otevřít jen v Google Fotkách")
+    private suspend fun download(context: Context, item: MediaItem, overData: Boolean, file: File): File {
         if (!overData && !onWifi(context)) throw NotOnWifi()
+        val key = key(item)
+        if (key == null) {
+            // Sent by this app: Google lets it download its own uploads
+            val (account, id) = sentByApp(item) ?: throw IOException("„${item.name}“ jde otevřít jen v Google Fotkách")
+            val token = GoogleAuth.silentToken(context, account, GoogleAuth.READ)
+                ?: throw IOException("Účet $account je potřeba znovu přihlásit (Odesílání)")
+            PhotosApi(context, token).original(id, item.isVideo, file)
+            return file
+        }
         if (!signedIn()) throw NeedsLogin()
-        session(context).fetch(key, item.isVideo, original = true, file)
+        session(context).fetch(key, item.isVideo, original = true, file = file)
         return file
     }
+
+    /** Account and Google id of a preview of a photo this app sent; the id is the end of its address. */
+    private fun sentByApp(item: MediaItem): Pair<String, String>? {
+        val id = item.link?.substringAfter("/lr/photo/", "")?.ifEmpty { null } ?: return null
+        return (item.account ?: return null) to id
+    }
+
+    /** Whether the photo can be had in full quality: read from the page, or sent by this app. */
+    fun canDownload(item: MediaItem) = item.cloud && (key(item) != null || sentByApp(item) != null)
 
     /** Removes the login and everything else the browser window kept. */
     fun forgetLogin() {
@@ -162,6 +187,7 @@ object WebPhotos {
         onProgress: (Progress) -> Unit = {},
     ): Progress = coroutineScope {
         val seen = HashSet<String>()
+        val account = session.email
         // By the same key the gallery uses for a photo: name and time
         val favorites = HashSet<String>()
         var progress = Progress()
@@ -181,7 +207,7 @@ object WebPhotos {
                 group.zip(previews).forEach { (item, preview) ->
                     val name = names[item.key]!!
                     val mime = Takeout.types[name.substringAfterLast('.', "").lowercase()] ?: if (item.video) "video/mp4" else "image/jpeg"
-                    preview.onSuccess { library.add(CloudPhoto(id(item), item.taken, name, mime), it) }
+                    preview.onSuccess { library.add(CloudPhoto(id(item), item.taken, name, mime, account), it) }
                 }
                 val added = previews.count { it.isSuccess }
                 val reason = previews.firstNotNullOfOrNull { it.exceptionOrNull() }?.message ?: progress.reason
@@ -193,7 +219,9 @@ object WebPhotos {
             onProgress(progress)
             next = page.next
         } while (next != null)
-        library.remove(library.ids().filter { it.startsWith("web:") && it !in seen })
+        // Another account read before keeps its previews; only this account's missing photos go
+        if (account != null) library.setAccount(seen, account)
+        library.remove(library.ids().filter { it.startsWith("web:") && it !in seen && library.accountOf(it).let { a -> a == null || a == account } })
         onFavorites(favorites)
         progress.copy(done = true)
     }
@@ -268,6 +296,9 @@ class WebSession(
     private val home = String(read(get(WebPhotos.site + "/")))
     private val token = field("SNlM0e") ?: throw NeedsLogin()
     private val path = field("eptZe") ?: "/_/PhotosUi/"
+
+    /** The signed-in account, as the page names it; null when the page does not say. */
+    val email = field("oPEP7c")?.takeIf { '@' in it }
     private val query = listOf("source-path" to "/", "f.sid" to field("FdrFJe"), "bl" to field("cfb2h"), "pageId" to "none", "rt" to "c")
         .filter { it.second != null }
         .joinToString("") { "&${it.first}=${encode(it.second!!)}" }
@@ -290,16 +321,16 @@ class WebSession(
     }
 
     /**
-     * Saves one photo to [file]: in screen size, or as it was uploaded when [original].
+     * Saves one photo to [file]: [screen] pixels on the longer side, or as it was uploaded when [original].
      * The page's "VrseUb" call gives the photo's current address.
      */
-    fun fetch(key: String, video: Boolean, original: Boolean, file: File) {
+    fun fetch(key: String, video: Boolean, original: Boolean, file: File, screen: Int = 4096) {
         val info = call("VrseUb", JSONArray(listOf(key, null, null, null, null)).toString())
         val base = info.optJSONArray(0)?.optJSONArray(1)?.text(0)?.substringBefore('=')
             ?: throw IOException("Google Fotky fotku nenašly")
         val url = when {
-            // Twice a phone screen: sharp also when the photo is drawn smaller than it is
-            !original -> "$base=w4096-h4096"
+            // The screen's size is all the photo needs until zoomed in, and much quicker to load
+            !original -> "$base=w$screen-h$screen"
             video -> info.text(1) ?: "$base=dv"
             else -> "$base=d"
         }

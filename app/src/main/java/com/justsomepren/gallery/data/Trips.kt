@@ -21,6 +21,8 @@ data class TripProposal(
     val note: String = "",
     /** Named only by its dates, so the AI on the phone may suggest a better name. */
     val datedName: Boolean = false,
+    /** Where it was, when the photos say so ("Řím, Itálie"); a hint for the AI. */
+    val place: String? = null,
 )
 
 /**
@@ -30,6 +32,9 @@ data class TripProposal(
 object TripFinder {
     private const val AWAY_KM = 50.0
     private const val MAX_GAP_DAYS = 1
+
+    /** A year needs photos on this many days to have a home of its own. */
+    private const val MIN_HOME_DAYS = 30
 
     /** Three times the usual number of photos (and at least five) is a busy day; one and a half a lively one. */
     private const val BUSY = 3.0
@@ -41,13 +46,14 @@ object TripFinder {
 
     fun find(spots: List<Spot>, places: Places): List<TripProposal> {
         if (spots.isEmpty()) return emptyList()
-        val (homeLat, homeLon) = home(spots)
-        val homeCountry = places.nearest(homeLat, homeLon)?.country
+        val homes = homesByYear(spots)
+        val homeCountry = { day: Long -> homes(day).let { (lat, lon) -> places.nearest(lat, lon)?.country } }
 
         val byDay = spots.groupBy { it.day }.toSortedMap()
-        val awayDays = byDay.filter { (_, daySpots) ->
+        val awayDays = byDay.filter { (day, daySpots) ->
             val lat = daySpots.map { it.lat }.median()
             val lon = daySpots.map { it.lon }.median()
+            val (homeLat, homeLon) = homes(day)
             distanceKm(lat, lon, homeLat, homeLon) > AWAY_KM
         }.keys
 
@@ -56,8 +62,21 @@ object TripFinder {
             val tripSpots = days.flatMap { byDay.getValue(it) }
             // One afternoon with a couple of photos is not a trip.
             if (days.size < 2 && tripSpots.size < 8) return@mapNotNull null
-            proposal(placeName(tripSpots, places, homeCountry), days, tripSpots.size, "podle polohy")
+            val place = placeName(tripSpots, places, homeCountry(days.first()))
+            proposal(place, days, tripSpots.size, "podle polohy").copy(place = place)
         }
+    }
+
+    /**
+     * Home for each year on its own, so after moving the old town is not a trip; a year with
+     * photos on only a few days uses the home of all years.
+     */
+    private fun homesByYear(spots: List<Spot>): (Long) -> Pair<Double, Double> {
+        val overall = home(spots)
+        val byYear = spots.groupBy { it.day.toDate().year }
+            .filterValues { yearSpots -> yearSpots.map { it.day }.distinct().size >= MIN_HOME_DAYS }
+            .mapValues { home(it.value) }
+        return { day -> byYear[day.toDate().year] ?: overall }
     }
 
     /** The 20 km area with photos on the most different days. */
@@ -67,13 +86,24 @@ object TripFinder {
         return homeCell.map { it.lat }.median() to homeCell.map { it.lon }.median()
     }
 
-    /** Abroad the country ("Tchaj-wan"), at home the city most photos were taken near ("Brno"). */
+    /**
+     * Abroad the country, with its city when most photos are there ("Rome, Itálie") and with a second
+     * country that has a good part of the photos ("Itálie a Rakousko"); at home the city ("Brno").
+     */
     private fun placeName(spots: List<Spot>, places: Places, homeCountry: String?): String {
         val cities = spots.mapNotNull { places.nearest(it.lat, it.lon) }
         if (cities.isEmpty()) return "Výlet"
-        val country = cities.groupingBy { it.country }.eachCount().maxBy { it.value }.key
-        if (country != homeCountry) return countryName(country)
-        return cities.filter { it.country == country }.groupingBy { it.name }.eachCount().maxBy { it.value }.key
+        val countries = cities.groupingBy { it.country }.eachCount().entries.sortedByDescending { it.value }
+        val country = countries.first().key
+        val inCountry = cities.filter { it.country == country }
+        val city = inCountry.groupingBy { it.name }.eachCount().maxBy { it.value }
+        if (country == homeCountry) return city.key
+        val second = countries.getOrNull(1)?.takeIf { it.value * 4 >= cities.size && it.key != homeCountry }
+        return when {
+            second != null -> "${countryName(country)} a ${countryName(second.key)}"
+            city.value * 5 >= inCountry.size * 3 -> "${city.key}, ${countryName(country)}"
+            else -> countryName(country)
+        }
     }
 
     /**
@@ -170,12 +200,24 @@ object TripFinder {
     }
 
     private fun proposal(name: String, days: List<Long>, photos: Int, note: String) = TripProposal(
-        name = "$name – ${monthTitle(java.time.YearMonth.from(days.first().toDate())).lowercase()}",
+        name = "$name – ${months(days.first(), days.last())}",
         startDay = days.first(),
         endDay = days.last(),
         photos = photos,
         note = note,
     )
+
+    /** "říjen 2025", "červenec–srpen 2025", "prosinec 2024 – leden 2025". */
+    fun months(first: Long, last: Long): String {
+        val from = java.time.YearMonth.from(first.toDate())
+        val to = java.time.YearMonth.from(last.toDate())
+        val title = { m: java.time.YearMonth -> monthTitle(m).lowercase() }
+        return when {
+            from == to -> title(from)
+            from.year == to.year -> title(from).substringBeforeLast(' ') + "–" + title(to)
+            else -> "${title(from)} – ${title(to)}"
+        }
+    }
 
     private fun utc(minutes: Int): String {
         val sign = if (minutes < 0) "-" else "+"

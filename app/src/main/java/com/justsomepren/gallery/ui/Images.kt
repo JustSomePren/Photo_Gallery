@@ -46,7 +46,8 @@ object ImageCache {
     private val thumbs = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 6).toInt()) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
-    private val full = LruCache<String, Bitmap>(3)
+    // The open photo and two on each side, so swiping back and forth does not decode again
+    private val full = LruCache<String, Bitmap>(5)
 
     @VisibleForTesting
     fun clear() {

@@ -67,7 +67,7 @@ class TripsWalkthroughTest {
         val filled = kotlinx.coroutines.runBlocking { vm.importTimeline(android.net.Uri.fromFile(file)) }
         assertEquals(camera.size, filled)
         compose.waitUntil(30_000) { idleMain(); prefs.tripSearch.value == null && prefs.trips.value.isNotEmpty() }
-        assertTrue(prefs.trips.value.single().name.startsWith("Tchaj-wan"))
+        assertTrue(prefs.trips.value.single().name.contains("Tchaj-wan"))
     }
 
     private fun start() {
@@ -89,7 +89,7 @@ class TripsWalkthroughTest {
         compose.waitForIdle()
 
         val trip = prefs.trips.value.single()
-        assertTrue(trip.name, trip.name.startsWith("Tchaj-wan"))
+        assertTrue(trip.name, trip.name.contains("Tchaj-wan"))
         // Evenly spread test photos: no "more photos than usual" claim.
         assertEquals("podle polohy", trip.note)
 
@@ -121,7 +121,7 @@ class TripsWalkthroughTest {
         val all = (normal + holiday).sortedByDescending { it.date }
         File(setup.app.filesDir, "locations.tsv").writeText(all.joinToString("") { "${it.key}\t-\t-\t-\n" })
         val asked = mutableListOf<Int>()
-        vm.nameTrip = { photos -> asked += photos.size; "Hory na sněhu" }
+        vm.nameTrip = { photos, _ -> asked += photos.size; "Hory na sněhu" }
         vm.loadMedia = { all }
         vm.refresh()
         compose.waitUntil(30_000) { idleMain(); vm.media.value == all }
@@ -129,7 +129,7 @@ class TripsWalkthroughTest {
         vm.findTrips()
         compose.waitUntil(30_000) { idleMain(); prefs.tripSearch.value == null }
         val trip = prefs.trips.value.single()
-        assertEquals("Hory na sněhu", trip.name)
+        assertTrue(trip.name, trip.name.startsWith("Hory na sněhu – "))
         assertEquals(listOf(holiday.count { it.isCameraShot }), asked)
         assertTrue(trip.note, trip.note.endsWith("název navrhla AI v telefonu"))
 
@@ -146,7 +146,7 @@ class TripsWalkthroughTest {
     /** Without the AI the trip keeps a name with its dates, and an empty search says so. */
     @Test
     fun withoutAiDatedNameAndEmptySearchSaysSo() {
-        vm.nameTrip = { null }
+        vm.nameTrip = { _, _ -> null }
         File(setup.app.filesDir, "locations.tsv").writeText(camera.joinToString("") { "${it.key}\t-\t-\t-\n" })
         start()
         vm.findTrips()

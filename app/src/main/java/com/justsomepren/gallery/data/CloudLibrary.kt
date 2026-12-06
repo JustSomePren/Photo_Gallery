@@ -20,8 +20,8 @@ import java.net.URL
 import java.time.Instant
 import java.util.UUID
 
-/** A photo that is only in Google Photos; the app keeps its name, date and a small preview. */
-data class CloudPhoto(val id: String, val created: Long, val name: String, val mime: String)
+/** A photo that is only in Google Photos; the app keeps its name, date, account (when known) and a small preview. */
+data class CloudPhoto(val id: String, val created: Long, val name: String, val mime: String, val account: String? = null)
 
 /**
  * Previews of photos picked in Google Photos (Picker), kept in one folder of the app so they can be
@@ -57,6 +57,17 @@ class CloudLibrary(context: Context) {
 
     fun ids(): Set<String> = photos.keys.toSet()
 
+    fun accountOf(id: String) = photos[id]?.account
+
+    /** Previews loaded before the app remembered accounts get theirs the next time they are seen. */
+    @Synchronized
+    fun setAccount(ids: Collection<String>, account: String) {
+        val missing = ids.filter { photos[it]?.let { photo -> photo.account == null } == true }
+        if (missing.isEmpty()) return
+        missing.forEach { photos[it] = photos.getValue(it).copy(account = account) }
+        index.writeText(photos.values.joinToString("", transform = ::line))
+    }
+
     /** Photos deleted in Google Photos lose their preview too. */
     @Synchronized
     fun remove(ids: Collection<String>) {
@@ -83,7 +94,7 @@ class CloudLibrary(context: Context) {
         return big.isNotEmpty()
     }
 
-    private fun line(photo: CloudPhoto) = "${photo.id}\t${photo.created}\t${photo.name}\t${photo.mime}\n"
+    private fun line(photo: CloudPhoto) = "${photo.id}\t${photo.created}\t${photo.name}\t${photo.mime}\t${photo.account.orEmpty()}\n"
 
     /** The previews as gallery items, leaving out photos that are on the phone as well. */
     fun asMediaItems(local: List<MediaItem>): List<MediaItem> {
@@ -105,6 +116,7 @@ class CloudLibrary(context: Context) {
                 size = 0,
                 relativePath = "",
                 cloud = true,
+                account = photo.account,
                 // Known only for photos read from the photos.google.com page
                 link = photo.id.takeIf { it.startsWith("web:") }?.let { WebPhotos.PHOTO + it.removePrefix("web:") },
             )
@@ -117,7 +129,7 @@ class CloudLibrary(context: Context) {
         if (!index.exists()) return mutableMapOf()
         return index.readLines().mapNotNull { line ->
             val p = line.split('\t')
-            if (p.size < 4) null else p[0] to CloudPhoto(p[0], p[1].toLong(), p[2], p[3])
+            if (p.size < 4) null else p[0] to CloudPhoto(p[0], p[1].toLong(), p[2], p[3], p.getOrNull(4)?.ifEmpty { null })
         }.toMap().toMutableMap()
     }
 

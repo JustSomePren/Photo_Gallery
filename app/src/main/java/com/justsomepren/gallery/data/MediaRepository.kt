@@ -35,6 +35,8 @@ data class MediaItem(
     val cloud: Boolean = false,
     /** The address of a cloud photo in Google Photos, when it is known. */
     val link: String? = null,
+    /** The Google account a cloud photo is in, when it is known. */
+    val account: String? = null,
 ) {
 
     /** Survives a reindex or a new phone, unlike [id]. The date added changes there, so it is not used. */
@@ -46,9 +48,18 @@ data class MediaItem(
     /** Shown in the calendar and with events: camera photos and previews of photos in Google Photos. */
     val inCalendar get() = isCameraShot || cloud
 
+    /** Where the photo is, for showing only some places: [PHONE] or the cloud account. */
+    val place get() = if (cloud) CLOUD_PREFIX + account.orEmpty() else PHONE
+
     /** Sharp, detailed photos compress worse, so more bytes per pixel usually means a better shot. */
     val detail get() = if (width > 0 && height > 0) size.toDouble() / (width.toLong() * height) else 0.0
 }
+
+const val PHONE = "phone"
+const val CLOUD_PREFIX = "cloud:"
+
+/** Only the places in [shown]; all of them when nothing is chosen. */
+fun List<MediaItem>.inPlaces(shown: Set<String>): List<MediaItem> = if (shown.isEmpty()) this else filter { it.place in shown }
 
 /** The best photos first: favorites, then photos before videos, then the most detailed. */
 fun List<MediaItem>.bestFirst(): List<MediaItem> =

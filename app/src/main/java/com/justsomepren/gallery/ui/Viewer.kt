@@ -138,6 +138,15 @@ fun Viewer(items: List<MediaItem>, startId: Long, vm: GalleryViewModel, onBack: 
     val current = items[pager.currentPage.coerceAtMost(items.lastIndex)]
     LaunchedEffect(current.id) { vm.returnTo = current.id }
 
+    // On Wi-Fi photos only in Google Photos load ahead in full quality, so swiping does not wait
+    val wifi by remember { context.wifiFlow() }.collectAsStateWithLifecycle(false)
+    val readAhead = wifi && !saver
+    LaunchedEffect(pager.settledPage, readAhead) {
+        if (!readAhead) return@LaunchedEffect
+        listOf(1, -1, 2, -2).mapNotNull { items.getOrNull(pager.settledPage + it) }.filter { it.cloud }
+            .forEach { WebPhotos.cached(context, it) }
+    }
+
     // Pulling the photo down or up closes it; a short pull springs back.
     val scope = rememberCoroutineScope()
     val pull = remember { Animatable(0f) }
@@ -168,7 +177,7 @@ fun Viewer(items: List<MediaItem>, startId: Long, vm: GalleryViewModel, onBack: 
             if (item.isVideo && !item.cloud) {
                 VideoPage(item, isCurrent = page == pager.settledPage) { chrome = !chrome }
             } else {
-                ZoomableImage(item, isCurrent = page == pager.settledPage, overData, onZoomed = { zoomed = it }) { chrome = !chrome }
+                ZoomableImage(item, isCurrent = page == pager.settledPage, overData, readAhead, onZoomed = { zoomed = it }) { chrome = !chrome }
             }
         }
 
@@ -224,6 +233,10 @@ fun Viewer(items: List<MediaItem>, startId: Long, vm: GalleryViewModel, onBack: 
                             menu = false
                             actions.share(listOf(current))
                         })
+                        DropdownMenuItem({ Text("Na Instagram") }, onClick = {
+                            menu = false
+                            actions.toInstagram(listOf(current))
+                        })
                     }
                 },
             )
@@ -240,6 +253,8 @@ private fun CloudActions(item: MediaItem, vm: GalleryViewModel, actions: MediaAc
     var signedIn by remember { mutableStateOf(WebPhotos.signedIn()) }
     val wifi by remember { context.wifiFlow() }.collectAsStateWithLifecycle(true)
     val loadable = WebPhotos.key(item) != null
+    // Sent by this app: full quality comes through the account, without the page login
+    val viaAccount = !loadable && WebPhotos.canDownload(item)
 
     FavoriteButton(listOf(item)) { actions.toggleFavorite(listOf(item)) }
     if (loadable && (!signedIn || (!wifi && !overData))) {
@@ -266,6 +281,22 @@ private fun CloudActions(item: MediaItem, vm: GalleryViewModel, actions: MediaAc
                 if (signedIn) actions.saveToPhone(listOf(item), overData) else login = true
             })
         }
+        if (viaAccount) {
+            DropdownMenuItem({ Text("Sdílet v plné kvalitě") }, onClick = {
+                menu = false
+                actions.share(listOf(item))
+            })
+            DropdownMenuItem({ Text("Stáhnout v plné kvalitě") }, onClick = {
+                menu = false
+                actions.saveToPhone(listOf(item), overData)
+            })
+        }
+        if (loadable || viaAccount) {
+            DropdownMenuItem({ Text("Na Instagram") }, onClick = {
+                menu = false
+                if (loadable && !signedIn) login = true else actions.toInstagram(listOf(item))
+            })
+        }
     }
     if (login) {
         GooglePhotosLogin { done ->
@@ -279,7 +310,7 @@ private fun CloudActions(item: MediaItem, vm: GalleryViewModel, actions: MediaAc
 }
 
 @Composable
-private fun ZoomableImage(item: MediaItem, isCurrent: Boolean, overData: Boolean, onZoomed: (Boolean) -> Unit, onTap: () -> Unit) {
+private fun ZoomableImage(item: MediaItem, isCurrent: Boolean, overData: Boolean, readAhead: Boolean, onZoomed: (Boolean) -> Unit, onTap: () -> Unit) {
     val context = LocalContext.current
     val saver = LocalSaver.current
     val scope = rememberCoroutineScope()
@@ -308,8 +339,8 @@ private fun ZoomableImage(item: MediaItem, isCurrent: Boolean, overData: Boolean
 
     // A photo only in Google Photos: its preview first, the real photo once it is loaded (Wi-Fi, signed in),
     // and when zoomed in the photo as it was uploaded
-    val cloudView by produceState<Uri?>(null, item.id, isCurrent, overData) {
-        if (item.cloud && isCurrent && value == null) value = WebPhotos.cached(context, item, overData = overData)?.let(Uri::fromFile)
+    val cloudView by produceState<Uri?>(null, item.id, isCurrent, overData, readAhead) {
+        if (item.cloud && (isCurrent || readAhead) && value == null) value = WebPhotos.cached(context, item, overData = overData)?.let(Uri::fromFile)
     }
     val cloudOriginal by produceState<Uri?>(null, item.id, wantSharp, overData) {
         if (item.cloud && wantSharp && value == null) {

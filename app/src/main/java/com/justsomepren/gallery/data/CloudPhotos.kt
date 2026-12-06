@@ -111,7 +111,7 @@ object CloudPhotos {
                     if (!file.exists()) {
                         runCatching { api.download(item.getString("baseUrl") + PREVIEW, file) }.onFailure { file.delete() }
                     }
-                    if (file.exists()) found += item
+                    if (file.exists()) found += item.put("account", account)
                 }
                 page = result.optString("nextPageToken").ifBlank { null }
             } while (page != null)
@@ -160,6 +160,7 @@ object CloudPhotos {
             relativePath = "DCIM/Camera/",
             cloud = true,
             link = json.optString("productUrl").ifEmpty { null },
+            account = json.optString("account").ifEmpty { null },
         )
     }
 }

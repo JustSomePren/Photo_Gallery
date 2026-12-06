@@ -7,6 +7,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.swipeUp
@@ -75,7 +76,7 @@ class Pass11WalkthroughTest {
         compose.onNodeWithText("Odesílání").performClick(); compose.waitForIdle()
         shot("p11_01_sending_full")
         compose.onNodeWithText("Přihlásit").assertExists()
-        compose.onNodeWithText("Zkusit znovu").performClick(); compose.waitForIdle()
+        compose.onNodeWithText("Zkusit znovu").performScrollTo().performClick(); compose.waitForIdle()
         assertTrue(prefs.failed.value.isEmpty())
     }
 

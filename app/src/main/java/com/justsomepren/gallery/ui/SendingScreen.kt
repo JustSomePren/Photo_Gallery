@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -72,6 +73,9 @@ import com.justsomepren.gallery.data.CloudWorker
 import com.justsomepren.gallery.data.GoogleAuth
 import com.justsomepren.gallery.data.UploadWorker
 import com.justsomepren.gallery.data.formatRange
+import com.justsomepren.gallery.data.Storage
+import android.text.format.Formatter
+import androidx.compose.runtime.LaunchedEffect
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -131,6 +135,9 @@ fun SendingScreen(vm: GalleryViewModel) {
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            SpaceSection(vm)
+
+            HorizontalDivider()
             Section("Fronta")
             val reason = rememberWaitReason(vm)
             val open = { source: Source -> vm.stack.add(Screen.Grid(source)) }
@@ -157,6 +164,7 @@ fun SendingScreen(vm: GalleryViewModel) {
                             }
                         }
                     }
+                    QuickPicks(vm)
                     if (queue.isNotEmpty()) Hint("Klepnutím na účet uvidíš všechny jeho fotky ve frontě a můžeš je z ní odebrat.")
                     Hint("Odešle se samo na Wi-Fi. Pod $threshold % baterie jen při nabíjení.")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -319,5 +327,66 @@ private fun CameraAutoSection(vm: GalleryViewModel) {
             "Posílá se jen přes Wi-Fi, nikdy přes mobilní data. Pod $threshold % baterie jen při nabíjení. " +
                 "Aby se fotky neposílaly dvakrát, vypni zálohu v Google Fotkách (Nastavení Fotek → Zálohování).",
         )
+    }
+}
+
+/** What the phone's photos and videos take, what is free, and how full each Google account is. */
+@Composable
+private fun SpaceSection(vm: GalleryViewModel) {
+    val context = LocalContext.current
+    val media by vm.media.collectAsStateWithLifecycle()
+    val accounts by vm.prefs.accounts.collectAsStateWithLifecycle()
+    val clouds by vm.cloudSpace.collectAsStateWithLifecycle()
+    val phone = remember(media) { Storage.phone(media.orEmpty()) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val allow = rememberGoogleConsent(vm, onGranted = { error = null; vm.loadCloudSpace() }, onError = { error = it })
+    LaunchedEffect(accounts) { vm.loadCloudSpace() }
+    fun size(bytes: Long) = Formatter.formatShortFileSize(context, bytes)
+
+    Section("Místo")
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Telefon", style = MaterialTheme.typography.titleSmall)
+            LinearProgressIndicator(
+                progress = { 1f - phone.free / phone.total.coerceAtLeast(1).toFloat() },
+                Modifier.fillMaxWidth(),
+            )
+            Text("Fotky ${size(phone.photos)} · videa ${size(phone.videos)}")
+            if (phone.total > 0) Text(
+                "Volno ${size(phone.free)} z ${size(phone.total)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            accounts.forEach { email ->
+                Text(email, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                val space = clouds[email]
+                when {
+                    space == null && email !in clouds -> Text("Načítám…", style = MaterialTheme.typography.bodySmall)
+                    space == null -> TextButton(onClick = { allow(email, GoogleAuth.STORAGE) }) { Text("Ukázat místo v účtu") }
+                    space.limit == null -> Text("Použito ${size(space.used)} (bez limitu)")
+                    else -> {
+                        LinearProgressIndicator(progress = { space.used / space.limit.toFloat() }, Modifier.fillMaxWidth())
+                        Text("Použito ${size(space.used)} z ${size(space.limit)} · volno ${size((space.limit - space.used).coerceAtLeast(0))}")
+                    }
+                }
+            }
+            if (accounts.isNotEmpty()) Hint("Místo v účtu sdílí Google Fotky, Disk a Gmail.")
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        }
+    }
+}
+
+/** One tap picks the camera photos of a period, the unsent ones ticked; unticking leaves a photo out. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QuickPicks(vm: GalleryViewModel) {
+    val media by vm.media.collectAsStateWithLifecycle()
+    val queue by vm.prefs.queue.collectAsStateWithLifecycle()
+    Text("Poslat ručně – neodeslané fotky se samy vyberou", style = MaterialTheme.typography.labelMedium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(7 to "7 dní", 30 to "Měsíc", 90 to "3 měsíce", null to "Vše").forEach { (days, label) ->
+            val count = remember(media, queue, days) { vm.unsent(vm.recentCamera(days)).size }
+            AssistChip(onClick = { vm.pickToSend(days) }, label = { Text("$label ($count)") })
+        }
     }
 }

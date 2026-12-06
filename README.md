@@ -15,7 +15,11 @@ Internet se použije jen k odeslání fronty do Google Fotek. Úpravy a hledán�
 - **Najít výlety** – *Nastavení → Výlety*, spustí se jen tímto tlačítkem. Podle polohy ve fotkách
   z fotoaparátu najde výlety (i staré): domov je místo s fotkami v nejvíc dnech, souvislé dny dál než
   50 km od něj jsou výlet. Název podle země, doma podle města (např. „Tchaj-wan – říjen 2025“).
-  Návrhy potvrdíš a vzniknou z nich události, případně alba v aplikaci. Vše jen v telefonu;
+  Návrhy potvrdíš a vzniknou z nich události, případně alba v aplikaci (i s fotkami, které jsou už jen v cloudu).
+  Domov se počítá pro každý rok zvlášť, takže po přestěhování není staré město „výlet“.
+  Názvy: v zahraničí země, s městem, kde vznikla většina fotek („Rome, Itálie – červenec 2025“), nebo dvě
+  země („Rakousko a Německo – červenec–srpen 2025“). Na Pixelu 9 a novějších navrhne AI v telefonu
+  název **každému** výletu, u známého místa i s ním (např. „Lyžování v Alpách – únor 2025“). Vše jen v telefonu;
   polohy se čtou jednou a pamatují, další hledání čte jen nové fotky.
   **Fotky bez polohy** (vypnutá poloha ve fotoaparátu):
   - *Načíst Časovou osu* – export Časové osy Google z telefonu (Timeline.json) doplní fotkám polohu
@@ -41,14 +45,26 @@ Internet se použije jen k odeslání fronty do Google Fotek. Úpravy a hledán�
 - **Automatické odesílání** – u události zapneš jeden přepínač, vybereš Google účet a album
   (nepovinné). Všechny fotky z těch dní se samy pošlou do Google Fotek do toho alba.
 - **Fronta** – vybrané fotky → Poslat → účet. Odešlou se samy na Wi-Fi (např. až budeš doma).
+- **Poslat ručně jedním klepnutím** – v *Odesílání* u fronty tlačítka *7 dní*, *Měsíc*, *3 měsíce*, *Vše*
+  (v závorce počet neodeslaných). Otevřou fotky z fotoaparátu za to období a **neodeslané jsou už vybrané**;
+  klepnutím nějakou odebereš nebo přidáš, pak *Poslat* → účet.
+- **Místo** – nahoře v *Odesílání*: kolik v telefonu zabírají fotky a kolik videa, kolik místa je volné,
+  a u každého Google účtu kolik je použito z jeho limitu (sdílí ho Fotky, Disk i Gmail). U účtu stačí
+  jednou klepnout na *Ukázat místo v účtu* a povolit to (aplikace tím nevidí žádné soubory, jen čísla).
 - **Záložka Odesílání** – fronta, události, Google účty a ruční cíle na jednom místě. U fronty je vidět,
   proč zrovna čeká (Wi-Fi, nabíječka, přihlášení), průběh odesílání a fotky po účtech a albech –
   klepnutím na účet je uvidíš všechny a můžeš je z fronty odebrat. U účtu je počet odeslaných fotek.
   V mřížce mají fotky ve frontě v rohu šipku s mráčkem, neodeslatelné přeškrtnutý mráček;
   *Informace* u fotky ukazují, do kterých účtů už odešla.
+- **Co je kde** – v rohu fotky: nic = jen v telefonu, mráček s fajfkou = v telefonu i v cloudu,
+  mráček = jen v cloudu. *Informace → Uloženo* napíše přesně kde (i který účet).
+  **Podržením mráčku nahoře** ve Fotkách vybereš, co ukazovat: telefon a/nebo jednotlivé cloudové účty
+  (třeba jen jeden účet, bez ostatních a bez fotek z telefonu). Nad fotkami je pak štítek „Jen: …“,
+  klepnutím na něj (nebo na mráček) se zase ukáže vše. Klepnutí na mráček jako dřív přepíná „jen telefon“.
 - **Oblíbené** – používá systémové oblíbené, takže je vidí i Google Fotky.
 - **Alba** – složky v telefonu (Fotoaparát, Snímky obrazovky…) + vlastní alba. *+* v Albech nejdřív
-  nabídne vybrat fotky (klepáním), pak album pojmenuješ. Do hotového alba přidáš fotky ikonou nahoře.
+  nabídne vybrat fotky (klepáním), pak album pojmenuješ – název se sám předvyplní podle události,
+  ze které fotky jsou, jinak podle dat. Do hotového alba přidáš fotky ikonou nahoře.
 - **Výběr více fotek** – podrž fotku a táhni prstem přes další (u okraje se seznam sám posouvá),
   nebo pak klepáním přidávej. Když už je něco vybrané, stačí táhnout prstem do strany (bez držení).
   Kroužkem u dne či měsíce vybereš celý, ikonou v albu celé album.
@@ -121,7 +137,10 @@ Stačí jednou na začátku; nové fotky pak posílá do Google Fotek a ukazuje 
   (při otevření aplikace nebo do dne na Wi-Fi); do té doby přihlášení v telefonu zůstává,
   v soukromé části aplikace a mimo zálohu. *Zrušit a smazat přihlášení* ho smaže hned.
 - **Mráček nahoře v galerii** jedním klepnutím schová a zase ukáže fotky, které jsou jen
-  v Google Fotkách (stejné jako *Ukazovat v galerii* v Nastavení).
+  v Google Fotkách (stejné jako *Ukazovat v galerii* v Nastavení). Podržením vybereš konkrétní účty.
+- Galerie si pamatuje, ze kterého účtu náhledy jsou. Načteš-li knihovnu i z druhého účtu (odhlásit,
+  přihlásit jiný účet, načíst), náhledy prvního zůstanou. Plnou kvalitu z webu ale dá jen přihlášený účet.
+  Náhledy načtené starší verzí dostanou účet při dalším načtení knihovny (do té doby „neznámý účet“).
 - *Smazat všechny náhledy* v Nastavení smaže náhledy z telefonu a zastaví jejich načítání.
 - Kdykoli později jde načíst znovu (nové přihlášení): doplní náhledy fotek, které mezitím
   z telefonu zmizely, a odebere náhledy fotek smazaných v Google Fotkách.
@@ -135,11 +154,18 @@ Stačí jednou na začátku; nové fotky pak posílá do Google Fotek a ukazuje 
 *Nastavení → Fotky z Google Fotek → Zůstat přihlášen* (nebo **Plná kvalita** u otevřeného náhledu).
 Přihlášení pak v telefonu zůstává; vypnutím přepínače se odhlásíš.
 
-- **Plná kvalita:** otevřený náhled se na Wi-Fi sám nahradí skutečnou fotkou (až 4096 px), při přiblížení
+- **Plná kvalita:** otevřený náhled se na Wi-Fi sám nahradí skutečnou fotkou (velikost displeje, takže se
+  načte rychle) a na Wi-Fi se dopředu načítají i dvě fotky na každou stranu, takže listování nečeká. Při přiblížení
   se dočte originál. Mimo Wi-Fi ji načte tlačítko *Plná kvalita* (přes mobilní data, jen na požádání).
   Dokud se nenačte, je dole nápis „Jen náhled“. Načtené fotky zůstávají týden v mezipaměti.
   Videa se ukazují jako obrázek, přehraješ je v Google Fotkách (*⋮ → Otevřít v Google Fotkách*,
   otevře aplikaci na fotkách z toho dne).
+- **Na Instagram:** *⋮ → Na Instagram* (u otevřené fotky i u výběru více fotek, max 20). Fotky z cloudu
+  se samy stáhnou v plné kvalitě – **není potřeba je nejdřív stahovat do telefonu**. Fotky se připraví
+  na šířku 1080 px ve vysoké kvalitě: tuhle šířku Instagram nechá, jak je; větší fotky si zmenšuje sám
+  a hůř (tak to uvádí nápověda Instagramu citovaná v návodech z roku 2026; ověřeno v prosinci 2026). Bez polohy z GPS. Pak vybereš, kam v Instagramu
+  (příspěvek, příběh, zprávy – jak je Instagram nabízí). Videa jdou beze změny.
+  Funguje i pro fotky z telefonu a pro fotky, které Galerie sama poslala a pak uvolnila (přes Google účet).
 - **Sdílení:** *⋮ → Sdílet v plné kvalitě* (nebo výběr více fotek → Sdílet) stáhne fotku či video
   tak, jak byly nahrány, a otevře sdílení Androidu – třeba Instagram → Příběh. Mimo Wi-Fi se nejdřív zeptá.
 - **Stažení do telefonu:** *⋮ → Stáhnout v plné kvalitě* (i u výběru více fotek) uloží originál zpět do
@@ -253,7 +279,8 @@ Google vyžaduje, aby si aplikaci, která nahrává do Google Fotek, zaregistrov
 
 1. Otevři [console.cloud.google.com](https://console.cloud.google.com) a vytvoř nový projekt (např. „Galerie“).
 2. *APIs & Services → Library* → vyhledej **Photos Library API** → **Enable**.
-   Pro načtení starých fotek z cloudu povol stejně i **Photos Picker API**.
+   Pro načtení starých fotek z cloudu povol stejně i **Photos Picker API**
+   a pro zobrazení místa v účtu (*Odesílání → Místo*) i **Google Drive API**.
 3. *APIs & Services → OAuth consent screen* (Google Auth Platform):
    typ **External**, vyplň název a svůj e-mail, ulož.
 4. V části **Audience / Test users** přidej **všechny účty**, do kterých chceš posílat

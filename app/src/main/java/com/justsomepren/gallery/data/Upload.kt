@@ -53,6 +53,9 @@ object GoogleAuth {
     /** Read only what this app uploaded, to check a photo is in the cloud before freeing space. */
     const val READ = "https://www.googleapis.com/auth/photoslibrary.readonly.appcreateddata"
 
+    /** Only to read how full the account is; Drive files of the user stay out of reach. */
+    const val STORAGE = "https://www.googleapis.com/auth/drive.file"
+
     /** Read what the user picks in Google Photos (Picker). */
     const val PICKER = "https://www.googleapis.com/auth/photospicker.mediaitems.readonly"
 
@@ -306,6 +309,19 @@ class PhotosApi(private val context: Context, private val token: String) {
             doOutput = false
         }
         return JSONObject(read(connection))
+    }
+
+    /** The photo or video as it was uploaded; its address from Google is valid only for a while, so it is asked for now. */
+    fun original(id: String, video: Boolean, file: File) {
+        val connection = open("$baseUrl/mediaItems/" + URLEncoder.encode(id, "UTF-8")).apply {
+            requestMethod = "GET"
+            doOutput = false
+        }
+        val base = JSONObject(read(connection)).getString("baseUrl")
+        // Under another name first, so a download cut halfway is never taken for the photo
+        val part = File(file.parentFile!!.apply { mkdirs() }, file.name + ".part")
+        download(base + if (video) "=dv" else "=d", part)
+        part.renameTo(file)
     }
 
     fun download(url: String, file: File) {

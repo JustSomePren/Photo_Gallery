@@ -81,6 +81,9 @@ sealed interface Screen {
 
     /** Picking photos for an album; a new one, named after picking, when [albumId] is null. */
     data class PickForAlbum(val albumId: String?) : Screen
+
+    /** Camera photos of the last [days] (all when null) to send by hand; those not sent yet are ticked. */
+    data class PickToSend(val days: Int?) : Screen
 }
 
 class GalleryViewModel(app: Application, private val saved: SavedStateHandle) : AndroidViewModel(app) {
@@ -297,6 +300,34 @@ class GalleryViewModel(app: Application, private val saved: SavedStateHandle) : 
 
     fun sendNow() = UploadWorker.sendNow(getApplication())
 
+    /** Camera photos in the phone from the last [days], all of them when null. */
+    fun recentCamera(days: Int?): List<MediaItem> =
+        media.value.orEmpty().filter { it.isCameraShot && !it.cloud && (days == null || it.day > today() - days) }
+
+    /** Not sent to any account yet, nor waiting in the queue. */
+    fun unsent(items: List<MediaItem>): List<MediaItem> {
+        val queued = prefs.queue.value.map { it.key }.toSet()
+        return items.filter { !prefs.wasSent(it.key) && it.key !in queued }
+    }
+
+    /** Opens the photos to send by hand with the unsent ones already ticked. */
+    fun pickToSend(days: Int?) {
+        val screen = Screen.PickToSend(days)
+        selection(screen.toString()).value = unsent(recentCamera(days)).map { it.id }.toSet()
+        stack.add(screen)
+    }
+
+    /** Storage of each account; null while the account has not allowed reading it. */
+    val cloudSpace = MutableStateFlow<Map<String, com.justsomepren.gallery.data.CloudSpace?>>(emptyMap())
+
+    fun loadCloudSpace() = viewModelScope.launch(Dispatchers.IO) {
+        cloudSpace.value = prefs.accounts.value.associateWith { account ->
+            runCatching {
+                GoogleAuth.silentToken(getApplication(), account, GoogleAuth.STORAGE)?.let(com.justsomepren.gallery.data.Storage::cloud)
+            }.getOrNull()
+        }
+    }
+
     /**
      * Only when the user asks (Nastavení → Najít výlety): reads where camera photos were taken
      * (once, cached) and proposes trips that are not events yet.
@@ -308,7 +339,7 @@ class GalleryViewModel(app: Application, private val saved: SavedStateHandle) : 
     val tripNaming = MutableStateFlow<Pair<Int, Int>?>(null)
 
     @VisibleForTesting
-    var nameTrip: suspend (List<MediaItem>) -> String? = { TripNamer.name(getApplication(), it) }
+    var nameTrip: suspend (List<MediaItem>, String?) -> String? = { photos, place -> TripNamer.name(getApplication(), photos, place) }
 
     fun findTrips() {
         if (prefs.tripSearch.value != null) return
@@ -343,15 +374,19 @@ class GalleryViewModel(app: Application, private val saved: SavedStateHandle) : 
         }
     }
 
-    /** Trips known only by their dates get a name from the AI on the phone, when it is there. */
+    /**
+     * Every trip gets a name from the AI on the phone, when it is there: from its photos, and from its place
+     * when known. The months stay in the name; without the AI the found name stays.
+     */
     private suspend fun nameByAi(trips: List<TripProposal>, camera: List<MediaItem>): List<TripProposal> {
-        val total = trips.count { it.datedName }
         var done = 0
         return trips.map { trip ->
-            if (!trip.datedName) return@map trip
-            tripNaming.value = done++ to total
-            val name = nameTrip(camera.filter { it.day in trip.startDay..trip.endDay })
-            if (name == null) trip else trip.copy(name = name, note = "${trip.note} · název navrhla AI v telefonu")
+            tripNaming.value = done++ to trips.size
+            val name = nameTrip(camera.filter { it.day in trip.startDay..trip.endDay }, trip.place)
+            if (name == null) trip else trip.copy(
+                name = "$name – ${TripFinder.months(trip.startDay, trip.endDay)}",
+                note = listOfNotNull(trip.note.ifEmpty { null }, trip.place?.let { "místo: $it" }, "název navrhla AI v telefonu").joinToString(" · "),
+            )
         }.also { tripNaming.value = null }
     }
 
@@ -464,7 +499,8 @@ class GalleryViewModel(app: Application, private val saved: SavedStateHandle) : 
 
     /** Confirmed trips become events, and if wanted albums in the app (links only, nothing is uploaded). */
     fun createTrips(ids: Set<String>, withAlbums: Boolean) {
-        val camera = media.value.orEmpty().filter { it.isCameraShot }
+        // Photos only in Google Photos belong to the trip's album too
+        val camera = media.value.orEmpty().filter { it.inCalendar }
         prefs.trips.value.filter { it.id in ids }.forEachIndexed { index, trip ->
             val color = EVENT_COLORS[(prefs.events.value.size + index) % EVENT_COLORS.size]
             saveEvent(Event(name = trip.name, color = color, startDay = trip.startDay, endDay = trip.endDay))
@@ -526,7 +562,7 @@ class GalleryViewModel(app: Application, private val saved: SavedStateHandle) : 
                     }
                     val fresh = api.items(picking.id).filterNot { library.has(it.id) }.distinctBy { it.id }
                     cloudSync.value = cloudSync.value?.copy(downloading = fresh.size)
-                    download(library, api, fresh)
+                    download(library, api, fresh, account)
                     api.delete(picking.id)
                     session = null
                     refresh()
@@ -547,13 +583,13 @@ class GalleryViewModel(app: Application, private val saved: SavedStateHandle) : 
     }
 
     /** Previews are fetched a few at a time; each is saved at once, so a stopped sync keeps what it got. */
-    private suspend fun download(library: CloudLibrary, api: PickerApi, photos: List<PickerApi.Picked>) = coroutineScope {
+    private suspend fun download(library: CloudLibrary, api: PickerApi, photos: List<PickerApi.Picked>, account: String) = coroutineScope {
         photos.chunked(8).forEach { chunk ->
             if (!onWifi(getApplication())) throw NotOnWifi()
             chunk.map { picked ->
                 async { picked to api.preview(picked).let { CloudLibrary.shrink(it) ?: it } }
             }.awaitAll().forEach { (picked, preview) ->
-                library.add(CloudPhoto(picked.id, picked.created, picked.name, picked.mime), preview)
+                library.add(CloudPhoto(picked.id, picked.created, picked.name, picked.mime, account), preview)
             }
         }
     }
@@ -579,13 +615,14 @@ class GalleryViewModel(app: Application, private val saved: SavedStateHandle) : 
      * Photos that are only in Google Photos are downloaded as they were uploaded, so they can be shared
      * like the phone's own. [done] gets the photos ready to share, or why it failed.
      */
-    fun withOriginals(items: List<MediaItem>, overData: Boolean, done: (Result<List<MediaItem>>) -> Unit) {
+    fun withOriginals(items: List<MediaItem>, overData: Boolean, forInstagram: Boolean = false, done: (Result<List<MediaItem>>) -> Unit) {
         viewModelScope.launch {
             done(runCatching {
                 withContext(Dispatchers.IO) {
                     // Files of the last sharing are no longer needed
                     java.io.File(getApplication<Application>().cacheDir, "cloud-share").deleteRecursively()
-                    items.map { if (it.cloud) WebPhotos.original(getApplication(), it, overData) else it }
+                    val originals = items.map { if (it.cloud) WebPhotos.original(getApplication(), it, overData) else it }
+                    if (forInstagram) com.justsomepren.gallery.data.Instagram.prepare(getApplication(), originals) else originals
                 }
             })
         }
@@ -624,6 +661,12 @@ class GalleryViewModel(app: Application, private val saved: SavedStateHandle) : 
     fun setCalendarCloud(show: Boolean) {
         prefs.setCalendarCloud(show)
         CloudWorker.schedule(getApplication())
+    }
+
+    /** Shows only these places in Fotky (all when empty); a cloud account needs the previews loaded. */
+    fun showPlaces(places: Set<String>) {
+        prefs.setShownPlaces(places)
+        if (places.any { it != com.justsomepren.gallery.data.PHONE } && !prefs.showCloud.value) setShowCloud(true)
     }
 
     fun setShowCloud(show: Boolean) {

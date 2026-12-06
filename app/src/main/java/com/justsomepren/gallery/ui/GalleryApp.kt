@@ -48,6 +48,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -79,6 +80,14 @@ import com.justsomepren.gallery.data.Source
 import com.justsomepren.gallery.data.batteryFlow
 import com.justsomepren.gallery.data.uploads
 import com.justsomepren.gallery.data.filterBy
+import com.justsomepren.gallery.data.inPlaces
+import com.justsomepren.gallery.data.suggestAlbumName
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.FilterAlt
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 
 /** True when the battery is low and the app should do as little work as possible. */
 val LocalSaver = compositionLocalOf { false }
@@ -113,6 +122,7 @@ fun GalleryApp(vm: GalleryViewModel = viewModel()) {
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun Main(vm: GalleryViewModel) {
     LifecycleStartEffect(Unit) {
@@ -129,6 +139,8 @@ private fun Main(vm: GalleryViewModel) {
     val queue by vm.prefs.queue.collectAsStateWithLifecycle()
     val failed by vm.prefs.failed.collectAsStateWithLifecycle()
     var searching by rememberSaveable { mutableStateOf(false) }
+    var choosingPlaces by rememberSaveable { mutableStateOf(false) }
+    val shown by vm.prefs.shownPlaces.collectAsStateWithLifecycle()
 
     val all = media ?: run {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -147,6 +159,9 @@ private fun Main(vm: GalleryViewModel) {
     fun itemsOf(source: Source) = when (source) {
         Source.Trash -> trashed
         is Source.Uploads -> all.uploads(source, queue, failed)
+        // The choice of places belongs to Fotky and its calendar; albums always show everything
+        Source.All -> all.inPlaces(shown)
+        is Source.Period -> all.filterBy(source, albums).let { if (source.cameraOnly) it.inPlaces(shown) else it }
         else -> all.filterBy(source, albums)
     }
 
@@ -162,7 +177,7 @@ private fun Main(vm: GalleryViewModel) {
         MediaBrowser(
             source = source,
             stateKey = stateKey.toString(),
-            items = remember(all, albums, trashed, queue, failed, source) { itemsOf(source) },
+            items = remember(all, albums, trashed, queue, failed, source, shown) { itemsOf(source) },
             vm = vm,
             gridState = vm.gridState(stateKey),
             onOpen = { stack.add(Screen.Viewer(source, it.id)) },
@@ -180,11 +195,22 @@ private fun Main(vm: GalleryViewModel) {
         IconButton(onClick = { vm.prefs.setCalendarView(!calendar) }) {
             if (calendar) Icon(Icons.Default.GridView, "Mřížka") else Icon(Icons.Default.CalendarMonth, "Kalendář")
         }
-        // Quick way to see only what is in the phone
+        // A tap shows only what is in the phone (or everything again), holding chooses phone and accounts
         val showCloud by vm.prefs.showCloud.collectAsStateWithLifecycle()
-        IconButton(onClick = { vm.setShowCloud(!showCloud) }) {
-            if (showCloud) Icon(Icons.Default.Cloud, "Skrýt fotky, které jsou jen v Google Fotkách")
-            else Icon(Icons.Default.CloudOff, "Ukázat i fotky, které jsou jen v Google Fotkách")
+        Box(
+            Modifier.size(48.dp).clip(CircleShape).combinedClickable(
+                role = Role.Button,
+                onLongClickLabel = "Vybrat telefon a cloudové účty",
+                onLongClick = { choosingPlaces = true },
+                onClick = { if (shown.isNotEmpty()) vm.showPlaces(emptySet()) else vm.setShowCloud(!showCloud) },
+            ),
+            contentAlignment = Alignment.Center,
+        ) {
+            when {
+                shown.isNotEmpty() -> Icon(Icons.Default.FilterAlt, "Ukázat vše", tint = MaterialTheme.colorScheme.primary)
+                showCloud -> Icon(Icons.Default.Cloud, "Skrýt fotky, které jsou jen v Google Fotkách")
+                else -> Icon(Icons.Default.CloudOff, "Ukázat i fotky, které jsou jen v Google Fotkách")
+            }
         }
         IconButton(onClick = { searching = true }) { Icon(Icons.Default.Search, "Hledat v Google Fotkách") }
     }
@@ -240,13 +266,40 @@ private fun Main(vm: GalleryViewModel) {
                 },
             )
             naming?.let { picked ->
-                TextInputDialog(title = "Nové album", confirm = "Vytvořit", onDismiss = { naming = null }) { name ->
+                TextInputDialog(
+                    title = "Nové album",
+                    confirm = "Vytvořit",
+                    initial = remember(picked) { suggestAlbumName(picked, events) },
+                    onDismiss = { naming = null },
+                ) { name ->
                     val id = vm.prefs.createAlbum(name, picked)
                     naming = null
                     back()
                     stack.add(Screen.Grid(Source.Album(id, name)))
                 }
             }
+        }
+        is Screen.PickToSend -> {
+            // After the photos went into the queue the screen closes by itself
+            DisposableEffect(top) {
+                vm.dialogs.afterSend = back
+                onDispose { vm.dialogs.afterSend = null }
+            }
+            MediaBrowser(
+                source = Source.All,
+                stateKey = top.toString(),
+                items = remember(all, top) { vm.recentCamera(top.days) },
+                vm = vm,
+                gridState = vm.gridState(Source.Album("send", "")),
+                onOpen = {},
+                onBack = back,
+                pickConfirm = "Poslat",
+                onPicked = { picked ->
+                    // Kept ticked in case the dialog is cancelled
+                    vm.selection(top.toString()).value = picked.map { it.id }.toSet()
+                    if (picked.isNotEmpty()) vm.dialogs.sending = picked
+                },
+            )
         }
         is Screen.EventPhotos -> {
             val event = events.firstOrNull { it.id == top.eventId }
@@ -277,7 +330,7 @@ private fun Main(vm: GalleryViewModel) {
             Box(Modifier.padding(padding).consumeWindowInsets(WindowInsets.navigationBars)) {
                 when (vm.tab) {
                     0 -> if (calendar) {
-                        CalendarScreen(all, events, calendarItems, vm, openSending, actions = { photoActions() }) { stack.add(it) }
+                        CalendarScreen(all.inPlaces(shown), events, calendarItems, vm, openSending, actions = { photoActions() }) { stack.add(it) }
                     } else {
                         browser(Source.All, onBack = null, header = { StatusStrip(vm, openSending) }) { photoActions() }
                     }
@@ -291,6 +344,8 @@ private fun Main(vm: GalleryViewModel) {
     }
 
     vm.editingEvent?.let { EventEditor(it, vm) { vm.editingEvent = null } }
+
+    if (choosingPlaces) PlacesDialog(vm, all) { choosingPlaces = false }
 
     if (searching) {
         TextInputDialog(

@@ -49,6 +49,7 @@ fun StatusStrip(vm: GalleryViewModel, onOpenSending: () -> Unit) {
         Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        PlacesChip(vm)
         val status = queueStatus(queue.size, failed.size, uploading, reason)
         if (status != null || accounts.isNotEmpty()) {
             AssistChip(

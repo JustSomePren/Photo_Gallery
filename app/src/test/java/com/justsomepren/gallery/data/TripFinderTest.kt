@@ -43,7 +43,7 @@ class TripFinderTest {
 
         val trips = TripFinder.find(all, places)
 
-        assertEquals(listOf("Tchaj-wan – říjen 2025", "Prague – listopad 2025"), trips.map { it.name })
+        assertEquals(listOf("Taipei, Tchaj-wan – říjen 2025", "Prague – listopad 2025"), trips.map { it.name })
         assertEquals(LocalDate.of(2025, 10, 3).toEpochDay(), trips[0].startDay)
         assertEquals(LocalDate.of(2025, 10, 10).toEpochDay(), trips[0].endDay)
     }
@@ -62,5 +62,32 @@ class TripFinderTest {
     @Test
     fun noPhotosWithPlaceMeansNoTrips() {
         assertTrue(TripFinder.find(emptyList(), places).isEmpty())
+    }
+
+    @Test
+    fun afterMovingTheOldTownIsHomeForItsYears() {
+        // Lived in Brno in 2024, in Prague from 2025: neither year is one long trip
+        val all = spots(LocalDate.of(2024, 3, 1), 60, brno) + spots(LocalDate.of(2025, 3, 1), 90, prague) +
+            spots(LocalDate.of(2025, 7, 1), 5, taipei)
+        val trips = TripFinder.find(all, places)
+        assertEquals(listOf("Taipei, Tchaj-wan – červenec 2025"), trips.map { it.name })
+    }
+
+    @Test
+    fun tripOverTwoCountriesAndTwoMonths() {
+        val vienna = 48.21 to 16.37
+        val munich = 48.14 to 11.58
+        val all = spots(LocalDate.of(2025, 1, 1), 60, prague) +
+            spots(LocalDate.of(2025, 7, 29), 3, vienna) + spots(LocalDate.of(2025, 8, 1), 3, munich)
+        val trip = TripFinder.find(all, places).single()
+        assertEquals("Rakousko a Německo – červenec–srpen 2025", trip.name)
+        assertEquals("Rakousko a Německo", trip.place)
+    }
+
+    @Test
+    fun monthsOfATrip() {
+        val day = { y: Int, m: Int, d: Int -> LocalDate.of(y, m, d).toEpochDay() }
+        assertEquals("říjen 2025", TripFinder.months(day(2025, 10, 1), day(2025, 10, 9)))
+        assertEquals("prosinec 2024 – leden 2025", TripFinder.months(day(2024, 12, 28), day(2025, 1, 3)))
     }
 }

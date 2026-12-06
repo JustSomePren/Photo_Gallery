@@ -39,6 +39,14 @@ data class Event(
 /** Of the events covering a day, the shortest: a city on a long trip rather than the whole trip. */
 fun List<Event>.mostSpecific(day: Long): Event? = filter { it.covers(day) }.minByOrNull { it.endDay - it.startDay }
 
+/** A name for an album of these photos: the event most of them are from, else their dates. */
+fun suggestAlbumName(items: List<MediaItem>, events: List<Event>): String {
+    if (items.isEmpty()) return ""
+    val event = items.mapNotNull { events.mostSpecific(it.day) }.groupingBy { it }.eachCount().maxByOrNull { it.value }
+    if (event != null && event.value * 2 > items.size) return event.key.name
+    return formatRange(items.minOf { it.day }, items.maxOf { it.day })
+}
+
 val EVENT_COLORS = listOf(
     0xFFE53935, 0xFFFB8C00, 0xFFFDD835, 0xFF43A047,
     0xFF00ACC1, 0xFF1E88E5, 0xFF8E24AA, 0xFFD81B60,

@@ -15,7 +15,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 object TripNamer {
     private const val PROMPT = "Tyto fotky jsou z jednoho výletu. Navrhni pro něj krátký český název " +
-        "(1 až 3 slova), třeba „Hory na sněhu“ nebo „Pláž u moře“. Odpověz jen názvem, bez uvozovek."
+        "(1 až 4 slova), třeba „Hory na sněhu“ nebo „Pláž u moře“. Odpověz jen názvem, bez uvozovek."
+
+    /** With a place the name may say where it was, e.g. „Lyžování v Alpách“. */
+    fun prompt(place: String?) = if (place == null) PROMPT else "Výlet byl v místě: $place. " + PROMPT +
+        " Pokud se hodí, použij v názvu místo, česky."
 
     /** Replaces the question to the phone in tests, which have no AI. */
     @VisibleForTesting
@@ -33,7 +37,7 @@ object TripNamer {
     }
 
     /** A name, or null when the AI is not ready or answers something unusable. */
-    suspend fun name(context: Context, photos: List<MediaItem>): String? = runCatching {
+    suspend fun name(context: Context, photos: List<MediaItem>, place: String? = null): String? = runCatching {
         Generation.getClient().use { model ->
             if (model.checkStatus() != FeatureStatus.AVAILABLE) return@use null
             val images = sample(photos).mapNotNull {
@@ -42,7 +46,7 @@ object TripNamer {
             if (images.isEmpty()) return@use null
             val request = generateContentRequest(content {
                 images.forEach { image(it) }
-                text(PROMPT)
+                text(prompt(place))
             }) {
                 temperature = 0.2f
                 maxOutputTokens = 20

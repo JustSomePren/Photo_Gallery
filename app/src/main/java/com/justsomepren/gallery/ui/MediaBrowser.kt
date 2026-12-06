@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Favorite
@@ -207,6 +208,7 @@ fun MediaBrowser(
                                 })
                             }
                             DropdownMenuItem({ Text("Sdílet") }, onClick = { if (actions.share(picked)) done() else menu = false })
+                            DropdownMenuItem({ Text("Na Instagram") }, onClick = { if (actions.toInstagram(picked)) done() else menu = false })
                             if (picked.any { it.cloud }) {
                                 DropdownMenuItem({ Text("Stáhnout v plné kvalitě") }, onClick = { actions.saveToPhone(picked); done() })
                             }
@@ -458,6 +460,8 @@ private fun MediaGrid(
                                 item.cloud -> CornerIcon(Icons.Default.Cloud, Alignment.TopEnd)
                                 item.key in refused -> CornerIcon(Icons.Default.CloudOff, Alignment.TopEnd, MaterialTheme.colorScheme.error)
                                 item.key in waiting -> CornerIcon(Icons.Default.CloudUpload, Alignment.TopEnd)
+                                // In the phone and in the cloud too
+                                vm.prefs.wasSent(item.key) -> CornerIcon(Icons.Default.CloudDone, Alignment.TopEnd)
                             }
                             if (item.id in selected) {
                                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f)))
