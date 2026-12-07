@@ -488,7 +488,7 @@ private fun TakeoutImport(vm: GalleryViewModel) {
     }
 }
 
-/** Whether the AI on the phone can name trips found only by their dates. */
+/** Whether the phone's own AI (Gemini Nano in Android) can name the trips. */
 @Composable
 private fun AiNamingHint() {
     val context = LocalContext.current
@@ -496,19 +496,22 @@ private fun AiNamingHint() {
     var status by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(Unit) { status = TripNamer.status() }
     when (status) {
-        FeatureStatus.AVAILABLE -> Hint("Výletům bez polohy navrhne název AI přímo v telefonu (Gemini Nano). Fotky telefon neopustí.")
-        FeatureStatus.DOWNLOADING -> Hint("AI pro názvy výletů se stahuje do telefonu…")
-        FeatureStatus.DOWNLOADABLE -> SettingsButton("Stáhnout AI pro názvy výletů (jen Wi-Fi)") {
-            if (!onWifi(context)) {
-                toast(context, "Připoj se k Wi-Fi")
-            } else {
-                status = FeatureStatus.DOWNLOADING
-                scope.launch {
-                    TripNamer.download(context)
-                    status = TripNamer.status()
+        FeatureStatus.AVAILABLE -> Hint("Názvy výletům navrhne AI, kterou má telefon v sobě (Gemini Nano). Fotky telefon neopustí.")
+        FeatureStatus.DOWNLOADING -> Hint("Android si stahuje svou AI (Gemini Nano)…")
+        FeatureStatus.DOWNLOADABLE -> Column {
+            Hint("Telefon AI (Gemini Nano) má, ale Android si ji ještě nestáhl. Je to jeho vlastní model, sdílený všemi aplikacemi, Galerie si nic neukládá.")
+            SettingsButton("Nechat Android stáhnout AI (jen Wi-Fi)") {
+                if (!onWifi(context)) {
+                    toast(context, "Připoj se k Wi-Fi")
+                } else {
+                    status = FeatureStatus.DOWNLOADING
+                    scope.launch {
+                        TripNamer.download(context)
+                        status = TripNamer.status()
+                    }
                 }
             }
         }
-        FeatureStatus.UNAVAILABLE -> Hint("Výlety bez polohy dostanou název s datem, přejmenuješ je tužkou.")
+        FeatureStatus.UNAVAILABLE -> Hint("AI v tomhle telefonu není: výlety dostanou název podle místa nebo data, přejmenuješ je tužkou.")
     }
 }

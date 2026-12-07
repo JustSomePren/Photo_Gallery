@@ -19,7 +19,9 @@ Internet se použije jen k odeslání fronty do Google Fotek. Úpravy a hledán�
   Domov se počítá pro každý rok zvlášť, takže po přestěhování není staré město „výlet“.
   Názvy: v zahraničí země, s městem, kde vznikla většina fotek („Rome, Itálie – červenec 2025“), nebo dvě
   země („Rakousko a Německo – červenec–srpen 2025“). Na Pixelu 9 a novějších navrhne AI v telefonu
-  název **každému** výletu, u známého místa i s ním (např. „Lyžování v Alpách – únor 2025“). Vše jen v telefonu;
+  název **každému** výletu, u známého místa i s ním (např. „Lyžování v Alpách – únor 2025“).
+  Je to AI, kterou má Pixel v sobě (Gemini Nano v Androidu), Galerie si žádnou vlastní nestahuje.
+  Jen když ji Android v telefonu ještě nemá, nabídne Nastavení tlačítko, které ho o stažení požádá. Vše jen v telefonu;
   polohy se čtou jednou a pamatují, další hledání čte jen nové fotky.
   **Fotky bez polohy** (vypnutá poloha ve fotoaparátu):
   - *Načíst Časovou osu* – export Časové osy Google z telefonu (Timeline.json) doplní fotkám polohu
