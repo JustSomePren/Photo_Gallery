@@ -428,6 +428,16 @@ private fun WebPhotosSync(vm: GalleryViewModel) {
         if (stay) "Přihlášení zůstává v telefonu: knihovna se načítá denně na Wi-Fi, fotka z cloudu se po otevření načte v plné kvalitě a jde sdílet. Vypnutím se odhlásíš."
         else "Zapni, když chceš fotky z cloudu otevírat v plné kvalitě a sdílet je (třeba do příběhu na Instagramu)."
     )
+    val private by vm.prefs.privateViewing.collectAsStateWithLifecycle()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Soukromé prohlížení", Modifier.weight(1f))
+        Switch(private, onCheckedChange = vm.prefs::setPrivateViewing)
+    }
+    Hint(
+        if (private) "Z Google Fotek se nic nenačítá samo: plná kvalita a videa jen po klepnutí, nic dopředu. Google se tak dozví jen o tom, " +
+            "co sám otevřeš. Co už je v telefonu (i dohraná videa), se ukáže bez dotazu na Google."
+        else "Zapni, když nechceš, aby Google viděl, které fotky a videa si prohlížíš: načte se jen to, na co klepneš."
+    )
     val state = progress
     when {
         state?.error != null -> Text("Zastaveno: ${state.error}", color = MaterialTheme.colorScheme.error)

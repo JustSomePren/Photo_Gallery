@@ -166,10 +166,15 @@ class GalleryViewModel(app: Application, private val saved: SavedStateHandle) : 
         if (!prefs.webPhotos.value) viewModelScope.launch(Dispatchers.IO) {
             if (cloud.repair()) CloudPhotos.version.value++
         }
-        // Full-size copies loaded for the viewer are kept for a week
+        // Full-size copies loaded for the viewer are kept for a week, and never more than 300 MB (oldest go first)
         viewModelScope.launch(Dispatchers.IO) {
             val old = System.currentTimeMillis() - 7 * 24 * 3600_000L
-            java.io.File(app.cacheDir, "cloud-full").listFiles()?.filter { it.lastModified() < old }?.forEach { it.delete() }
+            val files = java.io.File(app.cacheDir, "cloud-full").listFiles().orEmpty().sortedByDescending { it.lastModified() }
+            var kept = 0L
+            files.forEach { file ->
+                kept += file.length()
+                if (file.lastModified() < old || kept > 300L * 1024 * 1024) file.delete()
+            }
         }
         viewModelScope.launch { CloudPhotos.version.drop(1).collect { refresh() } }
     }
@@ -650,6 +655,8 @@ class GalleryViewModel(app: Application, private val saved: SavedStateHandle) : 
         stopTakeout()
         setWebPhotos(false)
         cloud.clear()
+        java.io.File(getApplication<Application>().cacheDir, "cloud-full").deleteRecursively()
+        com.justsomepren.gallery.data.CloudVideo.clear(getApplication())
         refresh()
     }
 

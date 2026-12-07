@@ -49,6 +49,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -83,6 +84,9 @@ import com.justsomepren.gallery.GalleryViewModel
 import com.justsomepren.gallery.data.GooglePhotos
 import com.justsomepren.gallery.data.MediaItem
 import com.justsomepren.gallery.data.WebPhotos
+import com.justsomepren.gallery.data.CloudVideo
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.justsomepren.gallery.data.wifiFlow
 import android.graphics.Rect
 import androidx.compose.animation.core.AnimationState
@@ -140,10 +144,11 @@ fun Viewer(items: List<MediaItem>, startId: Long, vm: GalleryViewModel, onBack: 
 
     // On Wi-Fi photos only in Google Photos load ahead in full quality, so swiping does not wait
     val wifi by remember { context.wifiFlow() }.collectAsStateWithLifecycle(false)
-    val readAhead = wifi && !saver
+    val private by vm.prefs.privateViewing.collectAsStateWithLifecycle()
+    val readAhead = wifi && !saver && !private
     LaunchedEffect(pager.settledPage, readAhead) {
         if (!readAhead) return@LaunchedEffect
-        listOf(1, -1, 2, -2).mapNotNull { items.getOrNull(pager.settledPage + it) }.filter { it.cloud }
+        listOf(1, -1, 2, -2).mapNotNull { items.getOrNull(pager.settledPage + it) }.filter { it.cloud && !it.isVideo }
             .forEach { WebPhotos.cached(context, it) }
     }
 
@@ -174,10 +179,16 @@ fun Viewer(items: List<MediaItem>, startId: Long, vm: GalleryViewModel, onBack: 
                 },
         ) { page ->
             val item = items[page]
-            if (item.isVideo && !item.cloud) {
-                VideoPage(item, isCurrent = page == pager.settledPage) { chrome = !chrome }
-            } else {
-                ZoomableImage(item, isCurrent = page == pager.settledPage, overData, readAhead, onZoomed = { zoomed = it }) { chrome = !chrome }
+            when {
+                item.isVideo && !item.cloud -> VideoPage(item, isCurrent = page == pager.settledPage) { chrome = !chrome }
+                CloudVideo.canPlay(item) -> CloudVideoPage(
+                    item,
+                    isCurrent = page == pager.settledPage,
+                    autoPlay = wifi && !private,
+                    // Off Wi-Fi only after a yes to mobile data
+                    onAsk = { play -> if (wifi) play() else vm.dialogs.overData = { overData = true; play() } },
+                ) { chrome = !chrome }
+                else -> ZoomableImage(item, isCurrent = page == pager.settledPage, overData, readAhead, !private, onZoomed = { zoomed = it }) { chrome = !chrome }
             }
         }
 
@@ -257,7 +268,8 @@ private fun CloudActions(item: MediaItem, vm: GalleryViewModel, actions: MediaAc
     val viaAccount = !loadable && WebPhotos.canDownload(item)
 
     FavoriteButton(listOf(item)) { actions.toggleFavorite(listOf(item)) }
-    if (loadable && (!signedIn || (!wifi && !overData))) {
+    val private by vm.prefs.privateViewing.collectAsStateWithLifecycle()
+    if (loadable && (!signedIn || ((!wifi || private) && !overData))) {
         // Off Wi-Fi the real photo comes only when asked for, over mobile data
         TextButton(onClick = { if (signedIn) onOverData() else login = true }) { Text("Plná kvalita", color = Color.White) }
     }
@@ -310,7 +322,7 @@ private fun CloudActions(item: MediaItem, vm: GalleryViewModel, actions: MediaAc
 }
 
 @Composable
-private fun ZoomableImage(item: MediaItem, isCurrent: Boolean, overData: Boolean, readAhead: Boolean, onZoomed: (Boolean) -> Unit, onTap: () -> Unit) {
+private fun ZoomableImage(item: MediaItem, isCurrent: Boolean, overData: Boolean, readAhead: Boolean, autoLoad: Boolean, onZoomed: (Boolean) -> Unit, onTap: () -> Unit) {
     val context = LocalContext.current
     val saver = LocalSaver.current
     val scope = rememberCoroutineScope()
@@ -339,12 +351,16 @@ private fun ZoomableImage(item: MediaItem, isCurrent: Boolean, overData: Boolean
 
     // A photo only in Google Photos: its preview first, the real photo once it is loaded (Wi-Fi, signed in),
     // and when zoomed in the photo as it was uploaded
-    val cloudView by produceState<Uri?>(null, item.id, isCurrent, overData, readAhead) {
-        if (item.cloud && (isCurrent || readAhead) && value == null) value = WebPhotos.cached(context, item, overData = overData)?.let(Uri::fromFile)
+    // In private viewing Google is asked only after a tap on "Plná kvalita"; what is in the phone shows anyway
+    val download = autoLoad || overData
+    val cloudView by produceState<Uri?>(null, item.id, isCurrent, overData, readAhead, download) {
+        if (item.cloud && (isCurrent || readAhead) && value == null) {
+            value = WebPhotos.cached(context, item, overData = overData, download = download)?.let(Uri::fromFile)
+        }
     }
-    val cloudOriginal by produceState<Uri?>(null, item.id, wantSharp, overData) {
+    val cloudOriginal by produceState<Uri?>(null, item.id, wantSharp, overData, download) {
         if (item.cloud && wantSharp && value == null) {
-            value = WebPhotos.cached(context, item, original = true, overData = overData)?.let(Uri::fromFile)
+            value = WebPhotos.cached(context, item, original = true, overData = overData, download = download)?.let(Uri::fromFile)
         }
     }
     val uri = cloudView ?: item.uri
@@ -541,7 +557,7 @@ private const val DOUBLE_TAP_ZOOM = 2.5f
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-private fun VideoPage(item: MediaItem, isCurrent: Boolean, onTap: () -> Unit) {
+private fun VideoPage(item: MediaItem, isCurrent: Boolean, stream: CloudVideo.Stream? = null, onTap: () -> Unit) {
     var positionMs by rememberSaveable(item.id) { mutableLongStateOf(0L) }
     if (!isCurrent) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -558,9 +574,19 @@ private fun VideoPage(item: MediaItem, isCurrent: Boolean, onTap: () -> Unit) {
         ExoPlayer.Builder(context)
             .setSeekBackIncrementMs(SKIP_MS)
             .setSeekForwardIncrementMs(SKIP_MS)
+            .apply {
+                if (stream != null) {
+                    setMediaSourceFactory(DefaultMediaSourceFactory(CloudVideo.dataSource(context, stream)))
+                    // Starts after a second of video and keeps only half a minute ahead, so a skipped video is not downloaded whole
+                    setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(10_000, 30_000, 1_000, 2_000).build())
+                }
+            }
             .build()
             .apply {
-                setMediaItem(androidx.media3.common.MediaItem.fromUri(item.uri))
+                setMediaItem(
+                    if (stream == null) androidx.media3.common.MediaItem.fromUri(item.uri)
+                    else androidx.media3.common.MediaItem.Builder().setUri(stream.url).setCustomCacheKey(stream.cacheKey).build(),
+                )
                 seekTo(positionMs)
                 prepare()
                 playWhenReady = true
@@ -736,4 +762,39 @@ private fun formatTime(ms: Long): String {
     val seconds = ms / 1000
     return if (seconds >= 3600) "%d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60)
     else "%d:%02d".format(seconds / 60, seconds % 60)
+}
+
+/**
+ * A video only in Google Photos: its preview until it plays. On Wi-Fi it starts by itself (unless private
+ * viewing is on), otherwise after a tap; a video played whole before plays from the phone.
+ */
+@Composable
+private fun CloudVideoPage(item: MediaItem, isCurrent: Boolean, autoPlay: Boolean, onAsk: (play: () -> Unit) -> Unit, onTap: () -> Unit) {
+    val context = LocalContext.current
+    var stream by remember(item.id) { mutableStateOf<CloudVideo.Stream?>(null) }
+    var error by remember(item.id) { mutableStateOf<String?>(null) }
+    var tapped by remember(item.id) { mutableStateOf(false) }
+    val inPhone = remember(item.id) { CloudVideo.isCached(context, item) }
+    val wanted = isCurrent && (autoPlay || tapped || inPhone)
+    LaunchedEffect(wanted) {
+        if (wanted && stream == null) {
+            error = null
+            runCatching { CloudVideo.stream(context, item) }.onSuccess { stream = it }.onFailure { error = it.message ?: "Video nejde přehrát" }
+        }
+    }
+    val ready = stream
+    if (ready != null && isCurrent) {
+        VideoPage(item, isCurrent = true, stream = ready, onTap = onTap)
+        return
+    }
+    Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onTap() } }, contentAlignment = Alignment.Center) {
+        Thumbnail(item.uri, 1024, Modifier.fillMaxSize().background(Color.Black), contentScale = ContentScale.Fit)
+        when {
+            error != null -> Text(error!!, color = Color.White, modifier = Modifier.background(Color.Black.copy(alpha = 0.6f)).padding(12.dp))
+            wanted -> CircularProgressIndicator(color = Color.White)
+            else -> IconButton(onClick = { onAsk { tapped = true } }, Modifier.size(96.dp)) {
+                Icon(Icons.Default.PlayCircle, "Přehrát z cloudu", tint = Color.White, modifier = Modifier.size(80.dp))
+            }
+        }
+    }
 }

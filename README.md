@@ -143,7 +143,7 @@ Stačí jednou na začátku; nové fotky pak posílá do Google Fotek a ukazuje 
 - Galerie si pamatuje, ze kterého účtu náhledy jsou. Načteš-li knihovnu i z druhého účtu (odhlásit,
   přihlásit jiný účet, načíst), náhledy prvního zůstanou. Plnou kvalitu z webu ale dá jen přihlášený účet.
   Náhledy načtené starší verzí dostanou účet při dalším načtení knihovny (do té doby „neznámý účet“).
-- *Smazat všechny náhledy* v Nastavení smaže náhledy z telefonu a zastaví jejich načítání.
+- *Smazat všechny náhledy* v Nastavení smaže náhledy z telefonu (i načtené fotky a přehraná videa) a zastaví jejich načítání.
 - Kdykoli později jde načíst znovu (nové přihlášení): doplní náhledy fotek, které mezitím
   z telefonu zmizely, a odebere náhledy fotek smazaných v Google Fotkách.
 - **Neoficiální cesta.** Google aplikacím celou knihovnu oficiálně neukáže, Galerie ji proto čte
@@ -159,9 +159,18 @@ Přihlášení pak v telefonu zůstává; vypnutím přepínače se odhlásíš.
 - **Plná kvalita:** otevřený náhled se na Wi-Fi sám nahradí skutečnou fotkou (velikost displeje, takže se
   načte rychle) a na Wi-Fi se dopředu načítají i dvě fotky na každou stranu, takže listování nečeká. Při přiblížení
   se dočte originál. Mimo Wi-Fi ji načte tlačítko *Plná kvalita* (přes mobilní data, jen na požádání).
-  Dokud se nenačte, je dole nápis „Jen náhled“. Načtené fotky zůstávají týden v mezipaměti.
-  Videa se ukazují jako obrázek, přehraješ je v Google Fotkách (*⋮ → Otevřít v Google Fotkách*,
-  otevře aplikaci na fotkách z toho dne).
+  Dokud se nenačte, je dole nápis „Jen náhled“. Načtené fotky zůstávají týden v mezipaměti (nejvýš 300 MB).
+- **Videa z cloudu** se přehrají přímo v Galerii a hrají hned: přehrávač si načte jen kousek dopředu
+  (spustí se po sekundě videa, dopředu drží nejvýš půl minuty), takže přeskočené video se nestahuje celé.
+  Na Wi-Fi se spustí samo, mimo Wi-Fi po klepnutí a souhlasu s mobilními daty. Přehraná videa zůstanou
+  v telefonu (nejvýš 512 MB, nejdéle nepřehrávaná jdou ven první); **dohrané video se příště přehraje
+  bez internetu a bez dotazu na Google**. Funguje u videí z načtení celé knihovny a u videí, která poslala Galerie.
+- **Soukromé prohlížení** (*Nastavení → Fotky z Google Fotek*): z cloudu se nic nenačítá samo – plná kvalita
+  a videa jen po klepnutí, nic dopředu. Google se tak dozví jen o tom, co sám otevřeš (to, co otevřeš,
+  ale vidí vždy – soubor mu musí poslat). Co už je v telefonu, se ukáže bez dotazu.
+- Bezpečnost: přihlášení i stažené fotky a videa jsou jen v soukromé části aplikace a nejdou do zálohy;
+  spojení jen přes HTTPS (bez přesměrování na nešifrované); přihlašovací cookies Google Fotek se posílají
+  jen adresám, ke kterým patří, a videa poslaná Galerií se stahují bez nich, jen s přístupem k účtu.
 - **Na Instagram:** *⋮ → Na Instagram* (u otevřené fotky i u výběru více fotek, max 20). Fotky z cloudu
   se samy stáhnou v plné kvalitě – **není potřeba je nejdřív stahovat do telefonu**. Fotky se připraví
   na šířku 1080 px ve vysoké kvalitě: tuhle šířku Instagram nechá, jak je; větší fotky si zmenšuje sám

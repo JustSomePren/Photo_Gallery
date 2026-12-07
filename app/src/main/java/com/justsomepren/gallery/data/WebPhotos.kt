@@ -82,13 +82,20 @@ object WebPhotos {
      * The photo loaded from Google Photos into the app's cache: as big as the screen, or as it was
      * uploaded when [original] (for zooming in). Only on Wi-Fi, unless the user asked for it on [overData].
      */
-    suspend fun cached(context: Context, item: MediaItem, original: Boolean = false, overData: Boolean = false): File? =
+    suspend fun cached(
+        context: Context,
+        item: MediaItem,
+        original: Boolean = false,
+        overData: Boolean = false,
+        /** False: only what is in the phone already, Google is not asked. */
+        download: Boolean = true,
+    ): File? =
         withContext(Dispatchers.IO) {
             val key = key(item) ?: return@withContext null
             // A video's original is a video, the viewer shows its picture only
             if (original && item.isVideo) return@withContext null
             val file = File(context.cacheDir, "cloud-full/$key-${if (original) "original" else "view"}.jpg")
-            if (!file.exists() && ((!overData && !onWifi(context)) || !signedIn())) return@withContext null
+            if (!file.exists() && (!download || (!overData && !onWifi(context)) || !signedIn())) return@withContext null
             val metrics = context.resources.displayMetrics
             val screen = maxOf(metrics.widthPixels, metrics.heightPixels)
             loading.getOrPut(file.path) { kotlinx.coroutines.sync.Mutex() }.withLock {
@@ -149,7 +156,7 @@ object WebPhotos {
     }
 
     /** Account and Google id of a preview of a photo this app sent; the id is the end of its address. */
-    private fun sentByApp(item: MediaItem): Pair<String, String>? {
+    fun sentByApp(item: MediaItem): Pair<String, String>? {
         val id = item.link?.substringAfter("/lr/photo/", "")?.ifEmpty { null } ?: return null
         return (item.account ?: return null) to id
     }
@@ -325,15 +332,7 @@ class WebSession(
      * The page's "VrseUb" call gives the photo's current address.
      */
     fun fetch(key: String, video: Boolean, original: Boolean, file: File, screen: Int = 4096) {
-        val info = call("VrseUb", JSONArray(listOf(key, null, null, null, null)).toString())
-        val base = info.optJSONArray(0)?.optJSONArray(1)?.text(0)?.substringBefore('=')
-            ?: throw IOException("Google Fotky fotku nenašly")
-        val url = when {
-            // The screen's size is all the photo needs until zoomed in, and much quicker to load
-            !original -> "$base=w$screen-h$screen"
-            video -> info.text(1) ?: "$base=dv"
-            else -> "$base=d"
-        }
+        val url = address(key, video, original, screen)
         val connection = get(url)
         if (connection.responseCode !in 200..299) throw HttpException(connection.responseCode, connection.url.host)
         if (connection.contentType.orEmpty().startsWith("text/")) throw IOException("Google místo fotky poslal ${connection.contentType}")
@@ -342,6 +341,22 @@ class WebSession(
         connection.inputStream.use { input -> part.outputStream().use { input.copyTo(it) } }
         part.renameTo(file)
     }
+
+    /** Where Google has the photo now; the page's "VrseUb" call gives it. */
+    fun address(key: String, video: Boolean, original: Boolean, screen: Int = 4096): String {
+        val info = call("VrseUb", JSONArray(listOf(key, null, null, null, null)).toString())
+        val base = info.optJSONArray(0)?.optJSONArray(1)?.text(0)?.substringBefore('=')
+            ?: throw IOException("Google Fotky fotku nenašly")
+        return when {
+            // The screen's size is all the photo needs until zoomed in, and much quicker to load
+            !original -> "$base=w$screen-h$screen"
+            video -> info.text(1) ?: "$base=dv"
+            else -> "$base=d"
+        }
+    }
+
+    /** Headers a browser sends with it; the login cookies are added per address by the player. */
+    val headers get() = mapOf("User-Agent" to agent, "Referer" to WebPhotos.site + "/")
 
     /**
      * Follows redirects by hand, as a browser does: each address gets its own cookies and those it sets

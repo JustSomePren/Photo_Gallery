@@ -313,15 +313,19 @@ class PhotosApi(private val context: Context, private val token: String) {
 
     /** The photo or video as it was uploaded; its address from Google is valid only for a while, so it is asked for now. */
     fun original(id: String, video: Boolean, file: File) {
+        // Under another name first, so a download cut halfway is never taken for the photo
+        val part = File(file.parentFile!!.apply { mkdirs() }, file.name + ".part")
+        download(address(id, video), part)
+        part.renameTo(file)
+    }
+
+    /** The current address of the item as it was uploaded. */
+    fun address(id: String, video: Boolean): String {
         val connection = open("$baseUrl/mediaItems/" + URLEncoder.encode(id, "UTF-8")).apply {
             requestMethod = "GET"
             doOutput = false
         }
-        val base = JSONObject(read(connection)).getString("baseUrl")
-        // Under another name first, so a download cut halfway is never taken for the photo
-        val part = File(file.parentFile!!.apply { mkdirs() }, file.name + ".part")
-        download(base + if (video) "=dv" else "=d", part)
-        part.renameTo(file)
+        return JSONObject(read(connection)).getString("baseUrl") + if (video) "=dv" else "=d"
     }
 
     fun download(url: String, file: File) {

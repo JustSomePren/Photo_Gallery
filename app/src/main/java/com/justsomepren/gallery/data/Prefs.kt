@@ -100,6 +100,14 @@ class Prefs(context: Context) {
     val calendarCloud = MutableStateFlow(sp.getBoolean("calendarCloud", true))
     val cloudWanted: Boolean get() = showCloud.value || calendarCloud.value
 
+    /**
+     * Nothing is loaded from Google Photos on its own (no full quality on opening, no reading ahead):
+     * only what is tapped, so Google learns only about those. What was loaded before shows from the phone.
+     */
+    val privateViewing = MutableStateFlow(sp.getBoolean("privateViewing", false))
+
+    fun setPrivateViewing(value: Boolean) = setBoolean(privateViewing, "privateViewing", value)
+
     /** Which places the photos tab shows ([PHONE], cloud accounts); empty shows everything. */
     val shownPlaces = MutableStateFlow(sp.getStringSet("shownPlaces", null).orEmpty().toSet())
 
