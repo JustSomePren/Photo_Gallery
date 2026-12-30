@@ -140,7 +140,7 @@ class Prefs(context: Context) {
      * Photos Google refused, per account (account|key); events never send them there again on their own,
      * only "Zkusit znovu" or picking them by hand does. Older entries without an account are dropped.
      */
-    private val refused = sp.getStringSet("refused", null).orEmpty().filter { '@' in it }.toMutableSet()
+    private val refused = sp.getStringSet("refused", null).orEmpty().filter { '@' in it || it.startsWith("${Braincell.ACCOUNT}|") }.toMutableSet()
 
     /** Done / total while the upload is running, otherwise null. */
     val uploading = MutableStateFlow<Pair<Int, Int>?>(null)
@@ -291,6 +291,9 @@ class Prefs(context: Context) {
 
     /** The chosen default, or the first account while none is chosen. */
     val mainAccount: String? get() = defaultAccount.value?.takeIf { it in accounts.value } ?: accounts.value.firstOrNull()
+
+    /** Without Braincell, which has no Google Photos to read. */
+    val googleAccounts: List<String> get() = accounts.value - Braincell.ACCOUNT
 
     /** All accounts, the default first, as every account list shows them. */
     val accountsDefaultFirst: List<String> get() = listOfNotNull(mainAccount) + (accounts.value - setOfNotNull(mainAccount))

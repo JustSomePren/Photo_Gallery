@@ -28,6 +28,8 @@
         <package android:name="com.google.android.apps.photos" />
         <!-- The Kalendář app: its events are paired with photos -->
         <package android:name="cz.calendar" />
+        <!-- The Braincell app: takes photos for the shared Google Drive -->
+        <package android:name="cz.poznamky" />
     </queries>
 
     <application

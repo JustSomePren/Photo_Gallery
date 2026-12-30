@@ -426,6 +426,21 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         var done = 0
         try {
             for ((account, items) in sendable.groupBy { it.account }) {
+                if (account == Braincell.ACCOUNT) {
+                    prefs.setAccountProblem(account, Braincell.status(applicationContext).problem != null)
+                    if (account in prefs.accountProblems.value) continue
+                    try {
+                        sendToBraincell(items) {
+                            prefs.uploading.value = ++done to total
+                            runCatching { setForeground(foregroundInfo(done, total)) }
+                        }
+                    } catch (e: LowBattery) {
+                        return pause(charger = true)
+                    } catch (e: NoWifi) {
+                        return pause(charger = false)
+                    }
+                    continue
+                }
                 val token = GoogleAuth.silentToken(applicationContext, account)
                 prefs.setAccountProblem(account, token == null)
                 if (token == null) continue
@@ -476,6 +491,29 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
      */
     private fun current(item: QueueItem): QueueItem? =
         prefs.queue.value.firstOrNull { it.sentKey == item.sentKey }?.takeIf { it.account in prefs.accounts.value }
+
+    /** Braincell takes a copy and sends it on by itself, so this is quick and needs no pieces. */
+    @VisibleForTesting
+    internal suspend fun sendToBraincell(items: List<QueueItem>, onSent: suspend () -> Unit) {
+        for (queued in items) {
+            checkPause()
+            if (isStopped) return
+            val item = current(queued) ?: continue
+            try {
+                val overData = now || prefs.mobileData.value && item.eventId != CAMERA_AUTO
+                if (Braincell.send(applicationContext, item, overData)) prefs.markSent(listOf(item)) else prefs.markFailed(listOf(item))
+            } catch (e: FileNotFoundException) {
+                prefs.removeFromQueue(listOf(item))
+            } catch (e: SecurityException) {
+                prefs.markFailed(listOf(item))
+            } catch (e: IOException) {
+                // Its own queue is full; the rest goes when Google Drive has taken some
+                needsRetry = true
+                return
+            }
+            onSent()
+        }
+    }
 
     private fun send(api: PhotosApi, account: String, batch: List<QueueItem>) {
         val uploads = mutableListOf<Pair<String, QueueItem>>()

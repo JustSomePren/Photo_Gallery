@@ -315,6 +315,18 @@ ověřená“ (*Advanced → Go to …* jej přeskočí) a přihlášení vydrž
 nejvýš 100 uživatelů, pro sebe a rodinu to stačí. Ověřeno v listopadu 2026; Google tato pravidla
 občas mění, a pokud by po přepnutí přihlášení stejně vypršelo, pomůže vytvořit v kroku 5 nového klienta.
 
+### Společné fotky v Braincell
+
+Když je v telefonu i **Braincell** (verze 4.5 a novější) s připojeným Google Diskem, jde do něj posílat stejně jako do účtu:
+
+1. *Odesílání → Účty → Přidat Braincell (společné fotky)*.
+2. Pak ho vyber při posílání, u události, nebo u *Nové fotky z fotoaparátu*. Album bude v Braincell složka.
+
+- Galerie fotku předá aplikaci Braincell ve stejném telefonu. Ta ji zašifruje, uloží na společný Google Disk a ukáže oběma.
+- Galerie k tomu Disku nemá přístup. Obě aplikace si navzájem ověří podpis, jiná aplikace fotky předat ani převzít nemůže.
+- Fotky jdou v plné kvalitě, pro Wi-Fi a baterii platí stejná pravidla jako u Google Fotek.
+- *Uvolnit místo* se fotek poslaných jen do Braincell netýká, v telefonu zůstanou.
+
 ### Jak se odesílá
 
 - Jen na **Wi-Fi** (mobilní data jde zapnout v Odesílání).

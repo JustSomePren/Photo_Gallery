@@ -51,6 +51,7 @@ import com.justsomepren.gallery.data.confirmedInCloud
 import com.justsomepren.gallery.data.day
 import com.justsomepren.gallery.data.freeUpCandidates
 import com.justsomepren.gallery.data.Prefs
+import com.justsomepren.gallery.data.Braincell
 import com.justsomepren.gallery.data.QueueItem
 import com.justsomepren.gallery.data.Source
 import com.justsomepren.gallery.data.UploadWorker
@@ -327,10 +328,24 @@ class GalleryViewModel(app: Application, private val saved: SavedStateHandle) : 
 
     fun loadCloudSpace() = viewModelScope.launch(Dispatchers.IO) {
         cloudSpace.value = prefs.accounts.value.associateWith { account ->
-            runCatching {
+            if (account == Braincell.ACCOUNT) braincellSpace() else runCatching {
                 GoogleAuth.silentToken(getApplication(), account, GoogleAuth.STORAGE)?.let(com.justsomepren.gallery.data.Storage::cloud)
             }.getOrNull()
         }
+    }
+
+    /** What stands in the way of sending to Braincell; once it is gone, the waiting photos go. */
+    val braincellProblem = MutableStateFlow<String?>(null)
+
+    private fun braincellSpace(): com.justsomepren.gallery.data.CloudSpace? {
+        val status = Braincell.status(getApplication())
+        braincellProblem.value = status.problem
+        val before = Braincell.ACCOUNT in prefs.accountProblems.value
+        if (before != (status.problem != null)) {
+            prefs.setAccountProblem(Braincell.ACCOUNT, !before)
+            if (before) UploadWorker.schedule(getApplication(), restart = true)
+        }
+        return status.space
     }
 
     /**

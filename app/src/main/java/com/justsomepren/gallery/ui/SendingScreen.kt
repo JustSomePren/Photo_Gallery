@@ -63,10 +63,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.justsomepren.gallery.GalleryViewModel
 import com.justsomepren.gallery.Screen
 import com.justsomepren.gallery.data.Source
+import com.justsomepren.gallery.data.Braincell
 import com.justsomepren.gallery.data.CameraAuto
 import com.justsomepren.gallery.data.Event
 import com.justsomepren.gallery.data.CloudWorker
@@ -75,7 +77,6 @@ import com.justsomepren.gallery.data.UploadWorker
 import com.justsomepren.gallery.data.formatRange
 import com.justsomepren.gallery.data.Storage
 import android.text.format.Formatter
-import androidx.compose.runtime.LaunchedEffect
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,6 +92,7 @@ fun SendingScreen(vm: GalleryViewModel) {
     val mobileData by prefs.mobileData.collectAsStateWithLifecycle()
     val targets by prefs.targets.collectAsStateWithLifecycle()
     val threshold by prefs.threshold.collectAsStateWithLifecycle()
+    val braincell by vm.braincellProblem.collectAsStateWithLifecycle()
     var addingTarget by rememberSaveable { mutableStateOf(false) }
     var loginError by remember { mutableStateOf<String?>(null) }
 
@@ -105,7 +107,11 @@ fun SendingScreen(vm: GalleryViewModel) {
         onError = { loginError = it },
     )
 
-    fun connect(email: String) = authorize(email, GoogleAuth.UPLOAD)
+    fun openBraincell() = context.packageManager.getLaunchIntentForPackage(Braincell.PACKAGE)?.let(context::startActivity)
+
+    fun connect(email: String) {
+        if (email == Braincell.ACCOUNT) openBraincell() else authorize(email, GoogleAuth.UPLOAD)
+    }
 
     // The phone's list of accounts, for a second and further account
     val chooseAccount = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -117,7 +123,7 @@ fun SendingScreen(vm: GalleryViewModel) {
         }
     }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (prefs.accounts.value.isEmpty()) {
+        if (prefs.googleAccounts.isEmpty()) {
             // Google's own list: one tap picks the first account
             authorize(null, GoogleAuth.UPLOAD)
         } else {
@@ -195,8 +201,15 @@ fun SendingScreen(vm: GalleryViewModel) {
             events.sortedByDescending { it.startDay }.forEach { EventRow(it) { vm.editingEvent = it } }
 
             HorizontalDivider()
-            SectionWithAdd("Google účty") { notifications.launch(Manifest.permission.POST_NOTIFICATIONS) }
-            Hint("Do těchto účtů se fotky z fronty nahrávají do Google Fotek automaticky.")
+            SectionWithAdd("Účty") { notifications.launch(Manifest.permission.POST_NOTIFICATIONS) }
+            Hint("Z fronty se fotky nahrávají samy: do Google Fotek účtu, nebo přes Braincell na společný Google Disk.")
+            if (Braincell.ACCOUNT !in accounts && remember { Braincell.installed(context) }) {
+                OutlinedButton(onClick = {
+                    prefs.addAccount(Braincell.ACCOUNT)
+                    UploadWorker.schedule(context, restart = true)
+                }) { Text("Přidat Braincell (společné fotky)") }
+                Hint("Fotky se zašifrují, uloží na společný Google Disk a uvidíte je v Braincell oba.")
+            }
             // Google lets an app log in to Photos only after its owner registered it once
             if (accounts.isEmpty()) {
                 Hint("Před prvním účtem je potřeba jednou nastavit Google Cloud (README, Automatické odesílání – nastavení), jinak Google přihlášení nepustí.")
@@ -215,12 +228,12 @@ fun SendingScreen(vm: GalleryViewModel) {
                     headlineContent = { Text(email) },
                     supportingContent = {
                         val sent = remember(email, queue) { prefs.sentCount(email) }
-                        if (email in problems) Text("Je potřeba znovu přihlásit", color = MaterialTheme.colorScheme.error)
+                        if (email in problems) Text(if (email == Braincell.ACCOUNT) braincell ?: "Otevři Braincell a zkontroluj Google Disk" else "Je potřeba znovu přihlásit", color = MaterialTheme.colorScheme.error)
                         else Text((if (isDefault && accounts.size > 1) "Výchozí pro posílání · " else "") + "odesláno $sent")
                     },
                     trailingContent = {
                         Row {
-                            if (email in problems) TextButton(onClick = { connect(email) }) { Text("Přihlásit") }
+                            if (email in problems) TextButton(onClick = { connect(email) }) { Text(if (email == Braincell.ACCOUNT) "Otevřít" else "Přihlásit") }
                             IconButton(onClick = { prefs.removeAccount(email) }) { Icon(Icons.Default.Delete, "Odebrat") }
                         }
                     },
@@ -288,7 +301,7 @@ private fun CameraAutoSection(vm: GalleryViewModel) {
 
     Section("Nové fotky z fotoaparátu")
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Posílat do Google Fotek automaticky", Modifier.weight(1f))
+        Text("Posílat automaticky", Modifier.weight(1f))
         Switch(
             checked = camera != null,
             enabled = accounts.isNotEmpty(),
@@ -300,7 +313,7 @@ private fun CameraAutoSection(vm: GalleryViewModel) {
     }
     val current = camera
     if (accounts.isEmpty()) {
-        Hint("Nejdřív přidej Google účet níže.")
+        Hint("Nejdřív přidej účet níže.")
     } else if (current == null) {
         Hint("Fotky a videa pořízené od zapnutí půjdou samy do zvoleného účtu. Starší fotky se neposílají.")
     } else {
@@ -340,7 +353,11 @@ private fun SpaceSection(vm: GalleryViewModel) {
     val phone = remember(media) { Storage.phone(media.orEmpty()) }
     var error by remember { mutableStateOf<String?>(null) }
     val allow = rememberGoogleConsent(vm, onGranted = { error = null; vm.loadCloudSpace() }, onError = { error = it })
-    LaunchedEffect(accounts) { vm.loadCloudSpace() }
+    // Also after coming back from Braincell, where something may have been set up
+    LifecycleResumeEffect(accounts) {
+        vm.loadCloudSpace()
+        onPauseOrDispose {}
+    }
     fun size(bytes: Long) = Formatter.formatShortFileSize(context, bytes)
 
     Section("Místo")
@@ -362,6 +379,7 @@ private fun SpaceSection(vm: GalleryViewModel) {
                 val space = clouds[email]
                 when {
                     space == null && email !in clouds -> Text("Načítám…", style = MaterialTheme.typography.bodySmall)
+                    space == null && email == Braincell.ACCOUNT -> Text("Místo ukáže, až bude mít Braincell připojený Google Disk.", style = MaterialTheme.typography.bodySmall)
                     space == null -> TextButton(onClick = { allow(email, GoogleAuth.STORAGE) }) { Text("Ukázat místo v účtu") }
                     space.limit == null -> Text("Použito ${size(space.used)} (bez limitu)")
                     else -> {

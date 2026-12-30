@@ -93,7 +93,7 @@ object CloudPhotos {
         val found = mutableListOf<JSONObject>()
         // An account whose login lapsed keeps its previews until it can be read again
         var complete = true
-        for (account in prefs.accounts.value) {
+        for (account in prefs.googleAccounts) {
             // Granted when freeing space; without it there is nothing to show yet
             val token = GoogleAuth.silentToken(context, account, GoogleAuth.READ)
             if (token == null) {
@@ -170,7 +170,7 @@ class CloudWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
 
     override suspend fun doWork(): Result {
         val prefs = Prefs.get(applicationContext)
-        if (!prefs.cloudWanted || prefs.accounts.value.isEmpty()) return Result.success()
+        if (!prefs.cloudWanted || prefs.googleAccounts.isEmpty()) return Result.success()
         val metered = applicationContext.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
         if (metered || applicationContext.belowBatteryThreshold(prefs.threshold.value)) return Result.success()
         return try {

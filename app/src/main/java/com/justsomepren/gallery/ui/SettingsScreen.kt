@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.justsomepren.gallery.GalleryViewModel
+import com.justsomepren.gallery.data.Braincell
 import com.justsomepren.gallery.data.GoogleAuth
 import com.justsomepren.gallery.data.GooglePhotos
 import com.justsomepren.gallery.data.Takeout
@@ -371,8 +372,9 @@ private fun CloudSection(vm: GalleryViewModel) {
         state == null || state.done || state.error != null -> {
             state?.error?.let { Text("Zastaveno: $it", color = MaterialTheme.colorScheme.error) }
             if (state?.done == true) Text("Hotovo, přibylo ${state.added} fotek.")
-            if (accounts.isEmpty()) Hint("Nejdřív přidej Google účet v záložce Odesílání.")
-            accounts.forEach { email ->
+            val google = accounts - Braincell.ACCOUNT
+            if (google.isEmpty()) Hint("Nejdřív přidej Google účet v záložce Odesílání.")
+            google.forEach { email ->
                 SettingsButton("Načíst z $email") {
                     if (onWifi(context)) start(email, GoogleAuth.PICKER) else toast(context, "Připoj se k Wi-Fi")
                 }
