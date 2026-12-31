@@ -323,9 +323,14 @@ Když je v telefonu i **Braincell** (verze 4.5 a novější) s připojeným Goog
 2. Pak ho vyber při posílání, u události, nebo u *Nové fotky z fotoaparátu*. Album bude v Braincell složka.
 
 - Galerie fotku předá aplikaci Braincell ve stejném telefonu. Ta ji zašifruje, uloží na společný Google Disk a ukáže oběma.
-- Galerie k tomu Disku nemá přístup. Obě aplikace si navzájem ověří podpis, jiná aplikace fotky předat ani převzít nemůže.
+- Soubory jsou na Disku zašifrované a klíč má jen Braincell. Obě aplikace si navzájem ověří podpis, jiná aplikace fotky předat ani převzít nemůže.
 - Fotky jdou v plné kvalitě, pro Wi-Fi a baterii platí stejná pravidla jako u Google Fotek.
 - *Uvolnit místo* se fotek poslaných jen do Braincell netýká, v telefonu zůstanou.
+
+**Braincell si umí půjčit přihlášení od Galerie** (Braincell 4.11 a novější), nemusí se pak registrovat v Google Cloud.
+V Braincell: *Soubory → Připojit účet z Galerie*. Galerie mu po ověření podpisu dá přístup na hodinu a jen k souborům,
+které na Disk uložily tyhle dvě aplikace. K Google Fotkám ani poště účtu se tím nedostane.
+V projektu Google Cloud musí být zapnuté **Google Drive API** (poznáš to tak, že *Odesílání → Místo* ukazuje místo v účtu).
 
 ### Jak se odesílá
 

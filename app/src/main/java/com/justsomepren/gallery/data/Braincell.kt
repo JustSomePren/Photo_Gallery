@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.annotation.VisibleForTesting
 import java.io.IOException
+import kotlinx.coroutines.runBlocking
 
 /**
  * The Braincell app of a couple. It takes photos from here, encrypts them and puts them on a shared Google Drive,
@@ -29,6 +30,31 @@ object Braincell {
 
     /** Older versions of Braincell cannot take photos. */
     fun installed(context: Context) = context.packageManager.resolveContentProvider(AUTHORITY, 0) != null && trusted(context)
+
+    fun isCaller(context: Context, pkg: String?) = pkg == PACKAGE && trusted(context)
+
+    @VisibleForTesting
+    var driveToken: suspend (Context, String) -> String? = { context, email ->
+        GoogleAuth.silentToken(context, email, GoogleAuth.STORAGE, only = true)
+    }
+
+    /**
+     * Without [email] the accounts to choose from. With it a pass to its Drive for an hour, good only for files these two apps
+     * have put there. Neither the pass nor the files say anything about Google Photos or mail.
+     */
+    fun lendDrive(context: Context, email: String?) = Bundle().apply {
+        val accounts = Prefs.get(context).let { prefs -> prefs.accountsDefaultFirst.filter { it in prefs.googleAccounts } }
+        when (email) {
+            null -> putStringArray("accounts", accounts.toTypedArray())
+            !in accounts -> putString("refused", "account")
+            else -> try {
+                val token = runBlocking { driveToken(context, email) }
+                if (token == null) putString("refused", "login") else putString("token", token)
+            } catch (_: IOException) {
+                putString("refused", "offline")
+            }
+        }
+    }
 
     /** Asks Google for the free space, so never on the main thread. */
     fun status(context: Context): Status {

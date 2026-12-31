@@ -53,7 +53,13 @@
             </intent-filter>
         </activity>
 
-        <!-- Checks that the caller is the Kalendář app signed with its key -->
+        <!-- Google's question about Drive when Braincell borrows it, checks who is asking -->
+        <activity
+            android:name=".DriveAccessActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Checks that the caller is the Kalendář app or Braincell signed with its key -->
         <provider
             android:name=".data.LinkProvider"
             android:authorities="com.justsomepren.gallery.link"

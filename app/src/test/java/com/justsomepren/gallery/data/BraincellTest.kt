@@ -29,6 +29,7 @@ import java.io.FileNotFoundException
 class BraincellTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val realTrust = Braincell.trusted
+    private val realToken = Braincell.driveToken
     private lateinit var braincell: FakeBraincell
     private lateinit var prefs: Prefs
 
@@ -55,6 +56,7 @@ class BraincellTest {
     @After
     fun tearDown() {
         Braincell.trusted = realTrust
+        Braincell.driveToken = realToken
     }
 
     private fun photos(count: Int, eventId: String? = null) = (1..count).map { n ->
@@ -118,6 +120,34 @@ class BraincellTest {
         assertFalse(Braincell.installed(context))
         assertTrue(Braincell.status(context).problem != null)
         assertTrue("Google Photos are not read from it", prefs.googleAccounts.isEmpty())
+    }
+
+    private fun lend(email: String?, caller: String = Braincell.PACKAGE): Bundle? {
+        val link = Robolectric.setupContentProvider(LinkProvider::class.java, "com.justsomepren.gallery.link")
+        shadowOf(link).setCallingPackage(caller)
+        return link.call("drive", email, null)
+    }
+
+    @Test
+    fun drivePassIsOnlyForBraincellAndConnectedAccounts() {
+        prefs.addAccount("spolecny@gmail.com")
+        Braincell.driveToken = { _, email -> "pass of $email" }
+        assertArrayEquals(arrayOf("spolecny@gmail.com"), lend(null)!!.getStringArray("accounts"))
+        assertEquals("pass of spolecny@gmail.com", lend("spolecny@gmail.com")!!.getString("token"))
+        assertEquals("account", lend("cizi@gmail.com")!!.getString("refused"))
+        assertEquals("account", lend(Braincell.ACCOUNT)!!.getString("refused"))
+        assertEquals(null, lend("spolecny@gmail.com", caller = "cz.calendar"))
+        Braincell.trusted = { false }
+        assertEquals(null, lend("spolecny@gmail.com"))
+    }
+
+    @Test
+    fun drivePassSaysWhyThereIsNone() {
+        prefs.addAccount("spolecny@gmail.com")
+        Braincell.driveToken = { _, _ -> null }
+        assertEquals("login", lend("spolecny@gmail.com")!!.getString("refused"))
+        Braincell.driveToken = { _, _ -> throw java.io.IOException() }
+        assertEquals("offline", lend("spolecny@gmail.com")!!.getString("refused"))
     }
 }
 

@@ -156,7 +156,7 @@ fun medianPlace(points: List<DoubleArray>): DoubleArray? {
     return doubleArrayOf(median(points.map { it[0] }), median(points.map { it[1] }))
 }
 
-/** Photos, Google accounts and the place of an event, for the Kalendář app. */
+/** Photos, Google accounts and the place of an event, for the Kalendář app. Braincell gets only [Braincell.lendDrive]. */
 class LinkProvider : ContentProvider() {
 
     override fun onCreate() = true
@@ -213,9 +213,10 @@ class LinkProvider : ContentProvider() {
         return medianPlace(photos.filterIndexed { index, _ -> index % step == 0 }.take(20).mapNotNull(repo::location))
     }
 
-    /** Instead of an open broadcast, so only the Kalendář app can make the gallery read again. */
+    /** The Kalendář app says a vacation changed, instead of an open broadcast. Braincell borrows the login to Google Drive. */
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         val context = context ?: return null
+        if (method == "drive" && Braincell.isCaller(context, callingPackage)) return Braincell.lendDrive(context, arg)
         if (method == "calendar_changed" && CalendarLink.isCalendar(context, callingPackage)) {
             thread { CalendarLink.onCalendarChanged(context) }
         }

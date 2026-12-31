@@ -127,13 +127,14 @@ object GoogleAuth {
     /**
      * A token without any dialog, or null when the user has to confirm the login again.
      * A passing network problem throws IOException, so the upload is simply retried later.
+     * [only]: never a token of another account.
      */
-    suspend fun silentToken(context: Context, email: String, scope: String = UPLOAD): String? {
+    suspend fun silentToken(context: Context, email: String, scope: String = UPLOAD, only: Boolean = false): String? {
         val result = try {
             Identity.getAuthorizationClient(context).authorize(request(email, scope)).await()
         } catch (e: ApiException) {
             // An account that is no longer on the phone cannot authorize silently; let Google pick one
-            if (e.statusCode == CommonStatusCodes.INVALID_ACCOUNT) return silentPick(context, scope)
+            if (e.statusCode == CommonStatusCodes.INVALID_ACCOUNT) return if (only) null else silentPick(context, scope)
             if (e.statusCode in TRANSIENT) throw IOException(e)
             return null
         } catch (e: IOException) {
